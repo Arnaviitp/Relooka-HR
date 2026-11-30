@@ -91,7 +91,7 @@ export function AgentDrawer({
         'Give me an executive HR brief',
         'Who is at high attrition risk?',
         'Check recruitment status for Kamini & Rahul',
-        'Create onboarding charter for Meera Nair as QA Tester',
+        'Create onboarding charter for Rahul as Marketing Associate',
       ],
     },
   ]);

@@ -252,7 +252,7 @@ export function RecruitmentView({
                 required
                 value={form.candidateName}
                 onChange={(e) => setForm({ ...form, candidateName: e.target.value })}
-                placeholder="e.g. Ananya Roy"
+                placeholder="e.g. Rahul"
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg"
               />
             </div>

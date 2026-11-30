@@ -221,7 +221,7 @@ export default function App() {
         <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400 space-y-2">
           <div className="px-2">
             <p className="font-medium text-slate-300">HR Owners</p>
-            <p className="truncate">Shubham Kumar &amp; Balaji</p>
+            <p className="truncate">Balaji &amp; Debojyoti Roy</p>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             <button

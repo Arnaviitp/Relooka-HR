@@ -136,7 +136,7 @@ export async function runHrAgent(
           : 'None'
       }`,
       `- **Over-Capacity (>=95% load):** ${overloaded.map((e) => `${e.name} (${e.workloadPercent}%)`).join(', ')}`,
-      `\n**Recommended HR Action:** Prioritize hiring the 2nd Full Stack Developer & QA Tester to relieve **Joel Nangsianlian Langel** (108% load, Pro-Bono) and **Ayan Panja** (105% load), and schedule a 1:1 stipend-transition check-in.`,
+      `\n**Recommended HR Action:** Prioritize closing the Full Stack Developer & QA Tester hires (Task 2 JDs) to relieve **Joel Nangsianlian Langel** (102% load, Pro-Bono) and **Ayan Panja** (98% load), and lock documented UX vs. marketing creative boundaries.`,
     ];
     return {
       reply: lines.join('\n'),
@@ -230,7 +230,7 @@ export async function runHrAgent(
       reply: `### Onboarding Charters (${db.onboardingCharters.length})\n${list}\n\nTip: You can say *"Create onboarding charter for [Name] as [Role]"* to generate one instantly.`,
       actions,
       suggestedPrompts: [
-        'Create onboarding charter for Meera Nair as QA Tester',
+        'Create onboarding charter for Kamini as Social Media Manager',
         'Check recruitment status',
       ],
       mutated: false,
@@ -244,14 +244,14 @@ export async function runHrAgent(
       db.appraisals.reduce((a, b) => a + b.managerRating, 0) / Math.max(1, db.appraisals.length)
     ).toFixed(2);
     return {
-      reply: `### Performance Management & Appraisals (Q4 2026 Pre-Launch)\n- **Average Manager Rating:** \`${avgMgr}/5.0\`\n${db.appraisals
+      reply: `### Performance Management & Appraisals (CoCreate Weekly & Panel 1)\n- **Average Manager Rating:** \`${avgMgr}/5.0\`\n${db.appraisals
         .map(
           (a) =>
             `- **${a.employeeName}** (${a.role}): Mgr \`${a.managerRating}/5\`, Reliability \`${a.commitmentReliability}%\`, Path: **${a.growthPath}** (\`${a.status}\`)`
         )
         .join('\n')}`,
       actions,
-      suggestedPrompts: ['Award Joel Nangsianlian Langel 150 points for Checkout Sprint', 'Check retention risk'],
+      suggestedPrompts: ['Award Joel Nangsianlian Langel 150 points for Brand Logo', 'Check retention risk'],
       mutated: false,
     };
   }
@@ -360,7 +360,7 @@ export async function runHrAgent(
   actions.push({ label: 'Open Retention Metrics', module: 'retention' });
 
   return {
-    reply: `### Relooka Executive HR Brief\n- **Team:** ${db.employees.length} active members | Avg Pulse: \`${avgPulse}/10\`\n- **Onboarding Charters:** ${activeOnb} active/pending (Kamini, Rahul)\n- **KPI & KRA Health:** ${formatPct(kpiOnTrack, db.kpis.length)}% on track or achieved (${kpiOnTrack}/${db.kpis.length})\n- **Recruitment:** ${db.candidates.length} active candidates across ${db.jobDescriptions.length} open JDs\n- **Top Priority:** Resolve **Joel Nangsianlian Langel**'s 108% workload & high attrition risk by closing Full Stack & QA Tester hires.\n\n*Try asking me to:* \`"Who is at high attrition risk?"\`, \`"Check recruitment status"\`, \`"Create onboarding charter for Meera Nair as QA Tester"\`, or \`"Award Balaji 150 points for Hiring"\`.`,
+    reply: `### Relooka Executive HR Brief\n- **Team:** ${db.employees.length} active members | Avg Pulse: \`${avgPulse}/10\`\n- **Onboarding Charters:** ${activeOnb} active/pending (Kamini, Rahul)\n- **KPI & KRA Health:** ${formatPct(kpiOnTrack, db.kpis.length)}% on track or achieved (${kpiOnTrack}/${db.kpis.length})\n- **Recruitment:** ${db.candidates.length} active candidates (Kamini & Rahul) across ${db.jobDescriptions.length} open JDs\n- **Top Priority:** Relieve **Joel Nangsianlian Langel**'s 102% workload (UI/UX + Front-End + Creatives) by closing Full Stack & QA Tester hires.\n\n*Try asking me to:* \`"Who is at high attrition risk?"\`, \`"Check recruitment status"\`, \`"Create onboarding charter for Rahul as Marketing Associate"\`, or \`"Award Balaji 150 points for Hiring"\`.`,
     actions,
     suggestedPrompts: [
       'Who is at high attrition risk?',

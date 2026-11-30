@@ -267,23 +267,23 @@ export function OverviewView({
           </div>
           <div className="space-y-2.5 text-xs">
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-rose-900">
-              <p className="font-semibold">High Attrition Risk: Joel Nangsianlian Langel</p>
+              <p className="font-semibold">High Workload: Joel Nangsianlian Langel</p>
               <p className="text-[11px] text-rose-700 mt-0.5">
-                108% workload, Pro-Bono tier. Expedite Full Stack &amp; QA Tester hires.
+                102% load across MVP front-end &amp; creatives. Close Full Stack &amp; QA Tester hires.
               </p>
             </div>
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-100 text-amber-900">
-              <p className="font-semibold">Succession Gap: Operations SLA</p>
+              <p className="font-semibold">Succession Gap: Operations Fulfilment</p>
               <p className="text-[11px] text-amber-700 mt-0.5">
-                Amrit Raj has no designated backup. Document pilot SOPs &amp; hire Ops support.
+                Amrit Raj needs documented Bengaluru partner SLAs &amp; ops support backup.
               </p>
             </div>
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-900 flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">AI Eval Benchmark Exceeded</p>
+                <p className="font-semibold">Pilot Scope &amp; AI Risks Published</p>
                 <p className="text-[11px] text-emerald-700 mt-0.5">
-                  Arnav Anand hit 94% labelled eval accuracy (target 92%).
+                  Arnav Anand delivered 5 MECE AI/ML risks &amp; 13 Must-Have pilot capabilities.
                 </p>
               </div>
             </div>

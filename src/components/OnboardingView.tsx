@@ -324,7 +324,7 @@ export function OnboardingView({
                 required
                 value={form.employeeName}
                 onChange={(e) => setForm({ ...form, employeeName: e.target.value })}
-                placeholder="e.g. Meera Nair"
+                placeholder="e.g. Kamini"
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg"
               />
             </div>
