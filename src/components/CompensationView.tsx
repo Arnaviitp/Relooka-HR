@@ -16,7 +16,7 @@ export function CompensationView({
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
-    employeeName: compensations[0]?.employeeName ?? 'Arka Patra',
+    employeeName: compensations[0]?.employeeName ?? 'Joel Nangsianlian Langel',
     title: '',
     points: 100,
     category: 'Execution' as RewardMilestone['category'],

@@ -267,7 +267,7 @@ export function OverviewView({
           </div>
           <div className="space-y-2.5 text-xs">
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-rose-900">
-              <p className="font-semibold">High Attrition Risk: Arka Patra</p>
+              <p className="font-semibold">High Attrition Risk: Joel Nangsianlian Langel</p>
               <p className="text-[11px] text-rose-700 mt-0.5">
                 108% workload, Pro-Bono tier. Expedite Full Stack &amp; QA Tester hires.
               </p>

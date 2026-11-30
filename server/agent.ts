@@ -136,7 +136,7 @@ export async function runHrAgent(
           : 'None'
       }`,
       `- **Over-Capacity (>=95% load):** ${overloaded.map((e) => `${e.name} (${e.workloadPercent}%)`).join(', ')}`,
-      `\n**Recommended HR Action:** Prioritize hiring the 2nd Full Stack Developer & QA Tester to relieve **Arka Patra** (108% load, Pro-Bono) and **Ayan Panja** (105% load), and schedule a 1:1 stipend-transition check-in.`,
+      `\n**Recommended HR Action:** Prioritize hiring the 2nd Full Stack Developer & QA Tester to relieve **Joel Nangsianlian Langel** (108% load, Pro-Bono) and **Ayan Panja** (105% load), and schedule a 1:1 stipend-transition check-in.`,
     ];
     return {
       reply: lines.join('\n'),
@@ -251,7 +251,7 @@ export async function runHrAgent(
         )
         .join('\n')}`,
       actions,
-      suggestedPrompts: ['Award Arka Patra 150 points for Checkout Sprint', 'Check retention risk'],
+      suggestedPrompts: ['Award Joel Nangsianlian Langel 150 points for Checkout Sprint', 'Check retention risk'],
       mutated: false,
     };
   }
@@ -360,7 +360,7 @@ export async function runHrAgent(
   actions.push({ label: 'Open Retention Metrics', module: 'retention' });
 
   return {
-    reply: `### Relooka Executive HR Brief\n- **Team:** ${db.employees.length} active members | Avg Pulse: \`${avgPulse}/10\`\n- **Onboarding Charters:** ${activeOnb} active/pending (Kamini, Rahul)\n- **KPI & KRA Health:** ${formatPct(kpiOnTrack, db.kpis.length)}% on track or achieved (${kpiOnTrack}/${db.kpis.length})\n- **Recruitment:** ${db.candidates.length} active candidates across ${db.jobDescriptions.length} open JDs\n- **Top Priority:** Resolve **Arka Patra**'s 108% workload & high attrition risk by closing Full Stack & QA Tester hires.\n\n*Try asking me to:* \`"Who is at high attrition risk?"\`, \`"Check recruitment status"\`, \`"Create onboarding charter for Meera Nair as QA Tester"\`, or \`"Award Balaji 150 points for Hiring"\`.`,
+    reply: `### Relooka Executive HR Brief\n- **Team:** ${db.employees.length} active members | Avg Pulse: \`${avgPulse}/10\`\n- **Onboarding Charters:** ${activeOnb} active/pending (Kamini, Rahul)\n- **KPI & KRA Health:** ${formatPct(kpiOnTrack, db.kpis.length)}% on track or achieved (${kpiOnTrack}/${db.kpis.length})\n- **Recruitment:** ${db.candidates.length} active candidates across ${db.jobDescriptions.length} open JDs\n- **Top Priority:** Resolve **Joel Nangsianlian Langel**'s 108% workload & high attrition risk by closing Full Stack & QA Tester hires.\n\n*Try asking me to:* \`"Who is at high attrition risk?"\`, \`"Check recruitment status"\`, \`"Create onboarding charter for Meera Nair as QA Tester"\`, or \`"Award Balaji 150 points for Hiring"\`.`,
     actions,
     suggestedPrompts: [
       'Who is at high attrition risk?',

@@ -101,10 +101,10 @@ export function createSeedDatabase(): HrDatabase {
       },
       {
         id: 'emp-arka',
-        name: 'Arka Patra',
+        name: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         department: 'Technology',
-        email: 'arka@relooka.in',
+        email: 'joel@relooka.in',
         engagementType: 'Pro-Bono',
         workMode: 'Remote',
         weeklyHours: 25,
@@ -265,7 +265,7 @@ export function createSeedDatabase(): HrDatabase {
       },
       {
         id: 'onb-3',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         department: 'Technology',
         workMode: 'Remote',
@@ -375,7 +375,7 @@ export function createSeedDatabase(): HrDatabase {
       {
         id: 'kpi-6',
         employeeId: 'emp-arka',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         kraTitle: 'Marketplace Sprint Delivery',
         kpiMetric: 'Sprint Story Points Delivered',
@@ -473,7 +473,7 @@ export function createSeedDatabase(): HrDatabase {
       {
         id: 'ld-1',
         employeeId: 'emp-arka',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         skillGap: 'Automated E2E Testing & Payment Webhook Idempotency',
         courseOrModule: 'Playwright & Resilient Payment Integrations',
@@ -591,7 +591,7 @@ export function createSeedDatabase(): HrDatabase {
         email: 'meera.qa@example.com',
         source: 'LinkedIn',
         stage: 'Interviewing',
-        interviewer: 'Ayan Panja & Arka Patra',
+        interviewer: 'Ayan Panja & Joel Nangsianlian Langel',
         interviewDate: '2026-12-02',
         score: 78,
         notes: 'Experience in mobile & web regression testing; scheduled for bug-bash case study.',
@@ -674,7 +674,7 @@ export function createSeedDatabase(): HrDatabase {
         responsibilities: [
           'Design test plans and regression checklists for every sprint release.',
           'Execute manual exploratory and automated Playwright/API tests.',
-          'Triage and verify bug fixes with Arka and Ayan.',
+          'Triage and verify bug fixes with Joel and Ayan.',
         ],
         skills: ['Test Planning', 'Playwright / Cypress', 'Bug Triage', 'API Testing'],
       },
@@ -683,7 +683,7 @@ export function createSeedDatabase(): HrDatabase {
       {
         id: 'apr-1',
         employeeId: 'emp-arka',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         cycle: 'Q4 2026 Pre-Launch',
         reviewer: 'Ayan Panja',
@@ -776,7 +776,7 @@ export function createSeedDatabase(): HrDatabase {
       {
         id: 'comp-3',
         employeeId: 'emp-arka',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         role: 'Full-Stack Developer',
         tier: 'Pro-Bono',
         monthlyCostInr: 0,
@@ -855,7 +855,7 @@ export function createSeedDatabase(): HrDatabase {
       {
         id: 'rel-1',
         employeeId: 'emp-arka',
-        employeeName: 'Arka Patra',
+        employeeName: 'Joel Nangsianlian Langel',
         type: 'Workload Escalation',
         date: '2026-11-27',
         sentiment: 'Concern',
@@ -893,7 +893,7 @@ export function createSeedDatabase(): HrDatabase {
         criticalOwner: 'Ayan Panja',
         role: 'CTO / Technology Lead',
         riskLevel: 'Critical',
-        primarySuccessor: 'Arka Patra (Backend/Frontend) + Arnav Anand (AI)',
+        primarySuccessor: 'Joel Nangsianlian Langel (Backend/Frontend) + Arnav Anand (AI)',
         readiness: '1-3 Months',
         notes: 'Single-point dependency on Ayan for deployment & security sign-off; hiring 2nd Full Stack Dev.',
       },
