@@ -17,7 +17,15 @@ export function loadDatabase(): HrDatabase {
   }
   try {
     const raw = fs.readFileSync(DB_PATH, 'utf-8');
-    return JSON.parse(raw) as HrDatabase;
+    const parsed = JSON.parse(raw) as Partial<HrDatabase>;
+    const seed = createSeedDatabase();
+    // Merge any newly added top-level collections without overwriting existing real records
+    const merged: HrDatabase = {
+      ...seed,
+      ...parsed,
+      organization: { ...seed.organization, ...(parsed.organization || {}) },
+    };
+    return merged;
   } catch {
     const seed = createSeedDatabase();
     saveDatabase(seed);

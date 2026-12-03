@@ -1,17 +1,63 @@
 export type ModuleId =
   | 'overview'
+  | 'departments'
+  | 'drive-verifier'
+  | 'sheets-sync'
+  | 'daily-tasks'
+  | 'notifications'
   | 'onboarding'
   | 'kpi-kra'
   | 'learning'
   | 'recruitment'
+  | 'interviews'
   | 'performance'
   | 'retention'
   | 'compensation'
   | 'relations-succession'
-  | 'offboarding';
+  | 'offboarding'
+  | 'security-audit';
+
+export type UserRole = 'Admin' | 'HR' | 'Manager' | 'Recruiter' | 'Employee';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  department: string;
+  employeeId?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  actorRole: UserRole;
+  action: string;
+  target: string;
+  details: string;
+}
+
+export interface DepartmentRole {
+  id: string;
+  title: string;
+  departmentId: string;
+  subAreas?: string[];
+  defaultKras: string[];
+  defaultKpis: string[];
+}
+
+export interface Department {
+  id: string;
+  name: string;
+  head: string;
+  description: string;
+  roles: DepartmentRole[];
+}
 
 export interface Employee {
   id: string;
+  employeeCode: string;
   name: string;
   role: string;
   department: string;
@@ -21,10 +67,10 @@ export interface Employee {
   weeklyHours: number;
   manager: string;
   startDate: string;
-  status: 'Active' | 'Onboarding' | 'Notice Period' | 'Offboarded';
+  status: 'Active' | 'Onboarding' | 'Notice Period' | 'Offboarded' | 'Discontinued';
   retentionRisk: 'Low' | 'Medium' | 'High';
-  pulseScore: number; // 1-10
-  workloadPercent: number; // 0-120
+  pulseScore: number;
+  workloadPercent: number;
   skills: string[];
   accountability: string;
 }
@@ -37,6 +83,13 @@ export interface ChecklistStep {
   done: boolean;
 }
 
+export interface StatusHistoryEntry {
+  status: string;
+  date: string;
+  reason: string;
+  updatedBy: string;
+}
+
 export interface OnboardingCharter {
   id: string;
   employeeName: string;
@@ -47,13 +100,199 @@ export interface OnboardingCharter {
   compensationModel: string;
   reportingLead: string;
   startDate: string;
-  status: 'Draft' | 'Pending Signature' | 'Active' | 'Completed';
+  status: 'Draft' | 'Pending Signature' | 'Active' | 'Completed' | 'Discontinued / Withdrawn';
   charterMission: string;
   decisionRights: string;
   thirtyDayGoal: string;
   sixtyDayGoal: string;
   ninetyDayGoal: string;
   checklist: ChecklistStep[];
+  statusHistory?: StatusHistoryEntry[];
+}
+
+export interface AssetAccessItem {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  category: 'Hardware' | 'Software' | 'Repository' | 'Cloud' | 'Email' | 'Document';
+  assetName: string;
+  identifier: string;
+  assignedDate: string;
+  condition: string;
+  responsiblePerson: string;
+  returnStatus: 'Assigned' | 'Returned' | 'Revoked' | 'Pending';
+}
+
+export type TrafficLight = 'GREEN' | 'YELLOW' | 'RED';
+
+export interface WorkSubmission {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  date: string;
+  assignedTask: string;
+  kra: string;
+  kpi: string;
+  expectedOutput: string;
+  driveFolder: string;
+  submissionLink: string;
+  fileName: string;
+  aiVerificationStatus: 'Verified' | 'Partially Verified' | 'Unverifiable';
+  trafficLight: TrafficLight;
+  aiExplanation: string;
+  missingItems: string[];
+  managerFeedback?: string;
+  managerOverride?: {
+    trafficLight: TrafficLight;
+    reason: string;
+    reviewer: string;
+    timestamp: string;
+  };
+  verifiedAt: string;
+}
+
+export interface DailyTask {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  date: string;
+  title: string;
+  description: string;
+  expectedOutput: string;
+  priority: 'High' | 'Medium' | 'Low';
+  deadline: string;
+  kra: string;
+  kpi: string;
+  source: 'AI Recommended' | 'Manual';
+  approvedByManager: boolean;
+  status: 'Assigned' | 'Submitted' | 'GREEN' | 'YELLOW' | 'RED' | 'Cancelled';
+}
+
+export interface PendingCarryForward {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  week: string;
+  pendingTask: string;
+  originalDeadline: string;
+  reasonForDelay: string;
+  currentStatus: 'Carried Forward' | 'In Review' | 'Resolved';
+  revisedDeadline: string;
+  assignedReviewer: string;
+  followUpComments: string;
+}
+
+export interface QuarterlyFeedback {
+  id: string;
+  quarter: string;
+  employeeId: string;
+  employeeName: string;
+  reviewerId: string;
+  reviewerName: string;
+  date: string;
+  overallPerformance: number;
+  qualityOfWork: number;
+  consistency: number;
+  ownership: number;
+  communication: number;
+  teamCollaboration: number;
+  problemSolving: number;
+  reliability: number;
+  initiative: number;
+  areasForImprovement: string;
+  specificExamples: string;
+  recommendations: string;
+  confidential: boolean;
+  employeeResponse?: string;
+}
+
+export interface NotificationConfig {
+  enabled: boolean;
+  timezone: string;
+  dailySendTime: string;
+  senderEmail: string;
+  adminEmails: string[];
+  verified: boolean;
+}
+
+export interface EmailLogEntry {
+  id: string;
+  timestamp: string;
+  recipient: string;
+  type:
+    | 'Daily Assignment'
+    | 'Management Summary'
+    | 'Deadline Reminder'
+    | 'Submission Confirmation'
+    | 'Recruitment'
+    | 'Offboarding'
+    | 'Test Email';
+  subject: string;
+  status: 'Sent' | 'Queued' | 'Failed' | 'Dry-Run (Needs Gmail OAuth)';
+  note?: string;
+}
+
+export interface IntegrationState {
+  id: 'gdrive' | 'gsheets' | 'gmail' | 'gcalendar' | 'linkedin' | 'naukri' | 'ai';
+  name: string;
+  status:
+    | 'Connected'
+    | 'Connected (CLI)'
+    | 'Awaiting Authorization'
+    | 'Manual Publishing Required'
+    | 'Unavailable';
+  accountOrEndpoint: string;
+  lastChecked: string;
+  note: string;
+}
+
+export interface CollegeTarget {
+  id: string;
+  name: string;
+  city: string;
+  placementCellEmail: string;
+  focusRoles: string[];
+}
+
+export interface DistributionRecord {
+  id: string;
+  jdTitle: string;
+  platforms: string[];
+  colleges: string[];
+  targetCandidates: string[];
+  distributedBy: string;
+  distributedAt: string;
+  status: 'Confirmed' | 'Manual Export Prepared' | 'Awaiting Integration Auth';
+}
+
+export interface InterviewTranscriptTurn {
+  question: string;
+  answer: string;
+  timestamp: string;
+}
+
+export interface InterviewSession {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  role: string;
+  consentGiven: boolean;
+  scheduledAt: string;
+  calendarStatus: 'Pending Approval' | 'Scheduled' | 'Awaiting Google Calendar OAuth';
+  questions: string[];
+  transcript: InterviewTranscriptTurn[];
+  status: 'Scheduled' | 'In Progress' | 'Completed';
+  aiEvaluation?: {
+    technicalUnderstanding: string;
+    problemSolving: string;
+    communication: string;
+    strengths: string[];
+    areasForClarification: string[];
+    suggestedSecondRoundQuestions: string[];
+    evidenceSummary: string;
+  };
 }
 
 export interface KpiKraItem {
@@ -70,6 +309,8 @@ export interface KpiKraItem {
   dueDate: string;
   antiGamingGuardrail: string;
   status: 'On Track' | 'At Risk' | 'Behind' | 'Achieved';
+  approvedByManager?: boolean;
+  aiRecommended?: boolean;
   lastUpdated: string;
 }
 
@@ -93,6 +334,13 @@ export interface RecruitmentCandidate {
   candidateName: string;
   roleApplied: string;
   email: string;
+  phone?: string;
+  college?: string;
+  education?: string;
+  resumeLink?: string;
+  portfolioLink?: string;
+  githubLink?: string;
+  applicationDate?: string;
   source: string;
   stage:
     | 'JD Created'
@@ -102,6 +350,7 @@ export interface RecruitmentCandidate {
     | 'Final Review'
     | 'Offer/Charter Sent'
     | 'Hired'
+    | 'Discontinued / Withdrawn'
     | 'Rejected';
   interviewer: string;
   interviewDate: string;
@@ -117,10 +366,13 @@ export interface JobDescription {
   workMode: string;
   duration: string;
   compensation: string;
-  status: 'Draft' | 'Active' | 'Closed';
+  status: 'Draft' | 'Active' | 'Approved' | 'Closed';
   summary: string;
   responsibilities: string[];
   skills: string[];
+  kras?: string[];
+  kpis?: string[];
+  sourceDoc?: string;
 }
 
 export interface AppraisalRecord {
@@ -193,14 +445,40 @@ export interface SuccessionPlan {
   notes: string;
 }
 
+export interface KnowledgeTransferItem {
+  id: string;
+  sender: string;
+  receiver: string;
+  description: string;
+  driveLink: string;
+  completionDate?: string;
+  acceptanceStatus: 'Pending' | 'Accepted' | 'Correction Requested';
+  receiverFeedback?: string;
+}
+
 export interface OffboardingRecord {
   id: string;
+  employeeId?: string;
   employeeName: string;
   role: string;
   lastWorkingDay: string;
   reason: 'Completed Tenure' | 'Resignation' | 'Role Transition' | 'Performance';
   status: 'Initiated' | 'In Progress' | 'Completed';
   exitInterviewDone: boolean;
+  exitInterviewNotes?: {
+    reasonForLeaving: string;
+    workExperience: string;
+    teamFeedback: string;
+    operationalIssues: string;
+    suggestions: string;
+  };
+  knowledgeTransfers?: KnowledgeTransferItem[];
+  approvals?: {
+    receiverApproved: boolean;
+    managerApproved: boolean;
+    hrApproved: boolean;
+    clearanceIssued: boolean;
+  };
   checklist: ChecklistStep[];
 }
 
@@ -209,10 +487,25 @@ export interface HrDatabase {
     name: string;
     stage: string;
     domain: string;
+    tagline: string;
+    officialEmail: string;
+    driveFolderUrl: string;
     hrLeads: string[];
   };
+  departments: Department[];
   employees: Employee[];
   onboardingCharters: OnboardingCharter[];
+  assets: AssetAccessItem[];
+  workSubmissions: WorkSubmission[];
+  dailyTasks: DailyTask[];
+  pendingCarryForwards: PendingCarryForward[];
+  quarterlyFeedbacks: QuarterlyFeedback[];
+  notificationConfig: NotificationConfig;
+  emailLogs: EmailLogEntry[];
+  integrations: IntegrationState[];
+  collegeTargets: CollegeTarget[];
+  distributions: DistributionRecord[];
+  interviews: InterviewSession[];
   kpis: KpiKraItem[];
   learningPlans: LdItem[];
   candidates: RecruitmentCandidate[];
@@ -224,6 +517,7 @@ export interface HrDatabase {
   relations: RelationLog[];
   successionPlans: SuccessionPlan[];
   offboardings: OffboardingRecord[];
+  auditLogs: AuditLogEntry[];
 }
 
 export interface AgentAction {

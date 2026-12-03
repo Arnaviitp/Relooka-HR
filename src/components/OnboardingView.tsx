@@ -8,16 +8,21 @@ import {
   UserCheck,
   Briefcase,
 } from 'lucide-react';
-import type { OnboardingCharter } from '../../shared/types';
+import type { AssetAccessItem, OnboardingCharter } from '../../shared/types';
 import { Badge, Card, Modal, ProgressBar } from './ui';
 
 export function OnboardingView({
   charters,
+  assets,
   onSave,
+  onSaveAssets,
 }: {
   charters: OnboardingCharter[];
+  assets: AssetAccessItem[];
   onSave: (updated: OnboardingCharter[]) => void;
+  onSaveAssets: (updated: AssetAccessItem[]) => void;
 }) {
+  const [viewTab, setViewTab] = useState<'charters' | 'assets'>('charters');
   const [selectedId, setSelectedId] = useState<string>(charters[0]?.id ?? '');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
@@ -115,14 +120,77 @@ export function OnboardingView({
             Standardized charter creation, 30-60-90 day goals, NDA/IP sign-off, and official merchandise dispatch.
           </p>
         </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-xs"
-        >
-          <Plus className="w-4 h-4" /> New Onboarding Charter
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            <button
+              onClick={() => setViewTab('charters')}
+              className={`px-3 py-1.5 rounded-md font-medium ${viewTab === 'charters' ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}
+            >
+              Charters ({charters.length})
+            </button>
+            <button
+              onClick={() => setViewTab('assets')}
+              className={`px-3 py-1.5 rounded-md font-medium ${viewTab === 'assets' ? 'bg-indigo-600 text-white' : 'text-slate-600'}`}
+            >
+              Day-1 Asset &amp; Access Register ({assets.length})
+            </button>
+          </div>
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> New Onboarding Charter
+          </button>
+        </div>
       </div>
 
+      {viewTab === 'assets' ? (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3">Asset / Access Item</th>
+                  <th className="px-4 py-3">Identifier (No Secrets)</th>
+                  <th className="px-4 py-3">Owner</th>
+                  <th className="px-4 py-3">Return / Revoke Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {assets.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-semibold text-slate-900">{a.employeeName}</td>
+                    <td className="px-4 py-3"><Badge tone="indigo">{a.category}</Badge></td>
+                    <td className="px-4 py-3">{a.assetName}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{a.identifier}</td>
+                    <td className="px-4 py-3">{a.responsiblePerson}</td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={a.returnStatus}
+                        onChange={(e) =>
+                          onSaveAssets(
+                            assets.map((x) =>
+                              x.id === a.id ? { ...x, returnStatus: e.target.value as AssetAccessItem['returnStatus'] } : x
+                            )
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white"
+                      >
+                        <option value="Assigned">Assigned</option>
+                        <option value="Returned">Returned</option>
+                        <option value="Revoked">Revoked</option>
+                        <option value="Pending">Pending</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left list */}
         <div className="lg:col-span-4 space-y-3">
@@ -195,6 +263,7 @@ export function OnboardingView({
                 <option value="Pending Signature">Pending Signature</option>
                 <option value="Active">Active</option>
                 <option value="Completed">Completed</option>
+                <option value="Discontinued / Withdrawn">Discontinued / Withdrawn</option>
               </select>
             </div>
 
@@ -304,9 +373,29 @@ export function OnboardingView({
                 ))}
               </div>
             </div>
+
+            {selected.statusHistory && selected.statusHistory.length > 0 && (
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  Preserved Status History
+                </h4>
+                <div className="space-y-2">
+                  {selected.statusHistory.map((h, idx) => (
+                    <div key={idx} className="p-3 rounded-lg bg-rose-50/60 border border-rose-100 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-rose-900">{h.status}</span>
+                        <span className="text-[11px] text-rose-700">{h.date} • {h.updatedBy}</span>
+                      </div>
+                      <p className="text-slate-700 mt-1">{h.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </Card>
         )}
       </div>
+      )}
 
       {/* Create Charter Modal */}
       <Modal
