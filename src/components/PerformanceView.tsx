@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { AlertCircle, Award, MessageSquare, Plus, Star } from 'lucide-react';
+import { AlertCircle, Award, Grid, MessageSquare, Plus, Star } from 'lucide-react';
 import type {
   AppraisalRecord,
   DailyTask,
   Employee,
+  MonthlyAppraisalScore,
+  NineBoxEntry,
   PendingCarryForward,
   QuarterlyFeedback,
+  WeeklyDeliverable,
 } from '../../shared/types';
-import { Badge, Card, Modal, ProgressBar } from './ui';
-import { submitQuarterlyFeedback } from '../lib/api';
+import { Badge, Card, Modal, PageHeader, ProgressBar } from './ui';
+import { saveNineBoxEntryApi, submitQuarterlyFeedback } from '../lib/api';
 
 function scoreBand(pct: number): { label: 'GREEN' | 'YELLOW' | 'RED'; tone: 'emerald' | 'amber' | 'rose' } {
   if (pct >= 85) return { label: 'GREEN', tone: 'emerald' };
@@ -16,30 +19,58 @@ function scoreBand(pct: number): { label: 'GREEN' | 'YELLOW' | 'RED'; tone: 'eme
   return { label: 'RED', tone: 'rose' };
 }
 
+function calcWeightedAppraisal(m: MonthlyAppraisalScore): MonthlyAppraisalScore {
+  const r1 = m.weeklyRhythmRating;
+  const r2 = m.workstreamDeliverablesRating;
+  const r3 = m.teamPanelOutcomesRating;
+  const r4 = m.collaborationDocsRating;
+  if (!r1 || !r2 || !r3 || !r4) {
+    return { ...m, weightedScoreOutOf4: null, scoreOutOf100: null, overallRating: 'Unrated' };
+  }
+  const weighted = Number((r1 * 0.2 + r2 * 0.4 + r3 * 0.3 + r4 * 0.1).toFixed(2));
+  const pct = Math.round((weighted / 4) * 100);
+  const overallRating: MonthlyAppraisalScore['overallRating'] =
+    pct >= 90 ? 'Exceeds' : pct >= 75 ? 'Meets' : pct >= 50 ? 'Partly meets' : 'Does not meet';
+  return { ...m, weightedScoreOutOf4: weighted, scoreOutOf100: pct, overallRating };
+}
+
 export function PerformanceView({
   appraisals,
   employees,
   tasks,
+  weeklyDeliverables,
+  monthlyAppraisals,
+  nineBoxGrid,
   pendingCarryForwards,
   quarterlyFeedbacks,
   onSave,
+  onSaveWeeklyDeliverables,
+  onSaveMonthlyAppraisals,
+  onSaveNineBox,
   onSaveFeedbacks,
 }: {
   appraisals: AppraisalRecord[];
   employees: Employee[];
   tasks: DailyTask[];
+  weeklyDeliverables: WeeklyDeliverable[];
+  monthlyAppraisals: MonthlyAppraisalScore[];
+  nineBoxGrid: NineBoxEntry[];
   pendingCarryForwards: PendingCarryForward[];
   quarterlyFeedbacks: QuarterlyFeedback[];
   onSave: (updated: AppraisalRecord[]) => void;
+  onSaveWeeklyDeliverables: (updated: WeeklyDeliverable[]) => void;
+  onSaveMonthlyAppraisals: (updated: MonthlyAppraisalScore[]) => void;
+  onSaveNineBox: (updated: NineBoxEntry[]) => void;
   onSaveFeedbacks: (updated: QuarterlyFeedback[]) => void;
 }) {
-  const [tab, setTab] = useState<'weekly' | 'appraisals' | 'pending' | 'quarterly'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'milestones' | 'monthly' | 'ninebox' | 'pending' | 'quarterly'>('weekly');
+  const [weekFilter, setWeekFilter] = useState<number | 'ALL'>('ALL');
   const [fbOpen, setFbOpen] = useState(false);
   const [fbError, setFbError] = useState<string | null>(null);
   const [fbForm, setFbForm] = useState({
     quarter: 'Q4 2026',
-    reviewerId: employees[6]?.id ?? employees[0]?.id ?? '',
-    employeeId: employees[7]?.id ?? employees[1]?.id ?? '',
+    reviewerId: employees[8]?.id ?? employees[0]?.id ?? '',
+    employeeId: employees[5]?.id ?? employees[1]?.id ?? '',
     overallPerformance: 4,
     qualityOfWork: 4,
     consistency: 4,
@@ -74,38 +105,27 @@ export function PerformanceView({
     }
   };
 
+  const handleNineBoxChange = async (
+    entry: NineBoxEntry,
+    field: 'performance' | 'potential',
+    value: 'Low' | 'Medium' | 'High'
+  ) => {
+    const updatedEntry = { ...entry, [field]: value };
+    const res = await saveNineBoxEntryApi(updatedEntry);
+    onSaveNineBox(res.nineBoxGrid);
+  };
+
+  const filteredMilestones =
+    weekFilter === 'ALL'
+      ? weeklyDeliverables
+      : weeklyDeliverables.filter((w) => w.week === weekFilter);
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Employee Performance, Carry-Forward &amp; Quarterly Feedback
-          </h2>
-          <p className="text-xs text-slate-500">
-            Weekly &amp; monthly scoring (85%+ GREEN, 50–84% YELLOW, &lt;50% RED), pending carry-forwards, and non-self quarterly reviews.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-            {(
-              [
-                ['weekly', 'Weekly Scorecards'],
-                ['appraisals', 'Monthly Appraisals'],
-                ['pending', `Pending (${pendingCarryForwards.length})`],
-                ['quarterly', `Quarterly (${quarterlyFeedbacks.length})`],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`px-3 py-1.5 rounded-md font-medium ${
-                  tab === id ? 'bg-indigo-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+      <PageHeader
+        title="Performance Management, CoCreate Appraisals & 9-Box Talent Grid"
+        subtitle="Weekly completion bands (85%+ GREEN), 28 KPI-workbook milestones, 20/40/30/10 weighted appraisals, 9-Box Grid, and non-self quarterly reviews."
+        actions={
           <button
             onClick={() => {
               setFbError(null);
@@ -115,9 +135,35 @@ export function PerformanceView({
           >
             <Plus className="w-4 h-4" /> Submit Quarterly Feedback
           </button>
-        </div>
+        }
+      />
+
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            ['weekly', 'Weekly Scorecards'],
+            ['milestones', `KPI Workbook Milestones (${weeklyDeliverables.length})`],
+            ['monthly', 'Monthly Weighted Appraisal'],
+            ['ninebox', '9-Box Talent Grid'],
+            ['pending', `Pending Carry-Forward (${pendingCarryForwards.length})`],
+            ['quarterly', `Quarterly Feedback (${quarterlyFeedbacks.length})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+              tab === id
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
+      {/* TAB 1: WEEKLY PERFORMANCE SCORECARDS */}
       {tab === 'weekly' && (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
@@ -125,7 +171,7 @@ export function PerformanceView({
               <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
                 <tr>
                   <th className="px-4 py-3">Employee</th>
-                  <th className="px-4 py-3">Due Tasks</th>
+                  <th className="px-4 py-3">Assigned</th>
                   <th className="px-4 py-3">Completed (GREEN)</th>
                   <th className="px-4 py-3">Partial (YELLOW)</th>
                   <th className="px-4 py-3">Pending / RED</th>
@@ -135,7 +181,9 @@ export function PerformanceView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {employees.map((e) => {
-                  const empTasks = tasks.filter((t) => t.employeeId === e.id && t.status !== 'Cancelled');
+                  const empTasks = tasks.filter(
+                    (t) => t.employeeId === e.id && t.status !== 'Cancelled' && t.status !== 'NOT_DUE'
+                  );
                   const apr = appraisals.find((a) => a.employeeId === e.id);
                   const completed = empTasks.filter((t) => t.status === 'GREEN').length;
                   const partial = empTasks.filter((t) => t.status === 'YELLOW').length;
@@ -171,56 +219,286 @@ export function PerformanceView({
         </Card>
       )}
 
-      {tab === 'appraisals' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {appraisals.map((a) => (
-            <Card key={a.id} className="p-5 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">{a.employeeName}</h3>
-                  <p className="text-xs text-slate-500">{a.role} • Reviewer: {a.reviewer}</p>
+      {/* TAB 2: WEEKLY DELIVERABLES FROM RELOOKA - KPI.XLSX */}
+      {tab === 'milestones' && (
+        <Card className="overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+            <div className="text-xs text-slate-700">
+              <strong>Relooka - KPI.xlsx (Weekly Deliverables)</strong> — Sunday review cadence; work not in central folder counts as not delivered.
+            </div>
+            <select
+              value={String(weekFilter)}
+              onChange={(e) => setWeekFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+            >
+              <option value="ALL">All Weeks (1–6)</option>
+              {[1, 2, 3, 4, 5, 6].map((w) => (
+                <option key={w} value={w}>Week {w}</option>
+              ))}
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">Wk / Due</th>
+                  <th className="px-4 py-3">Milestone</th>
+                  <th className="px-4 py-3">Owner(s)</th>
+                  <th className="px-4 py-3">Deliverable / Acceptance Evidence</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredMilestones.map((m) => (
+                  <tr key={m.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="font-bold">W{m.week}</span>
+                      <p className="text-[11px] text-slate-500">{m.dueDate}</p>
+                    </td>
+                    <td className="px-4 py-3 font-medium text-slate-800">{m.milestone}</td>
+                    <td className="px-4 py-3 text-slate-600">{m.owners}</td>
+                    <td className="px-4 py-3 text-slate-700 max-w-md">{m.deliverable}</td>
+                    <td className="px-4 py-3">
+                      <select
+                        value={m.status}
+                        onChange={(e) =>
+                          onSaveWeeklyDeliverables(
+                            weeklyDeliverables.map((x) =>
+                              x.id === m.id ? { ...x, status: e.target.value as WeeklyDeliverable['status'] } : x
+                            )
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-white"
+                      >
+                        <option value="Not Started">Not Started</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Delayed">Delayed</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* TAB 3: MONTHLY WEIGHTED APPRAISAL (20% / 40% / 30% / 10%) */}
+      {tab === 'monthly' && (
+        <div className="space-y-5">
+          <Card className="p-4 bg-indigo-50/50 border-indigo-200 text-xs text-indigo-950">
+            <strong>Source Pack Evaluation Weights:</strong> Weekly operating rhythm (20%) • Individual workstream deliverables (40%) • Team outcomes at Review Panels (30%) • Collaboration &amp; documentation (10%). Operational numeric mapping: <code>4 = Exceeds, 3 = Meets, 2 = Partly meets, 1 = Does not meet</code>. Ayan Panja is tracked separately outside the 6-member CoCreate rating.
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {monthlyAppraisals.map((m) => (
+              <Card key={m.id} className="p-5 space-y-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">{m.employeeName}</h3>
+                      {!m.inCoCreateSixMemberGroup && (
+                        <Badge tone="slate">Outside 6-Member Rating</Badge>
+                      )}
+                    </div>
+                    <p className="text-slate-500">{m.workstream} • {m.reviewMonth}</p>
+                  </div>
+                  <Badge
+                    tone={
+                      m.overallRating === 'Exceeds'
+                        ? 'emerald'
+                        : m.overallRating === 'Meets'
+                        ? 'indigo'
+                        : m.overallRating === 'Partly meets'
+                        ? 'amber'
+                        : m.overallRating === 'Does not meet'
+                        ? 'rose'
+                        : 'slate'
+                    }
+                  >
+                    {m.scoreOutOf100 !== null ? `${m.scoreOutOf100}/100 (${m.overallRating})` : 'Unrated'}
+                  </Badge>
                 </div>
-                <select
-                  value={a.status}
-                  onChange={(e) =>
-                    onSave(
-                      appraisals.map((x) =>
-                        x.id === a.id ? { ...x, status: e.target.value as AppraisalRecord['status'] } : x
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      ['weeklyRhythmRating', 'Rhythm 20%'],
+                      ['workstreamDeliverablesRating', 'Deliverables 40%'],
+                      ['teamPanelOutcomesRating', 'Panels 30%'],
+                      ['collaborationDocsRating', 'Collab/Docs 10%'],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <div key={field} className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">{label}</label>
+                      <select
+                        value={m[field] ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value ? (Number(e.target.value) as 1 | 2 | 3 | 4) : null;
+                          onSaveMonthlyAppraisals(
+                            monthlyAppraisals.map((x) =>
+                              x.id === m.id ? calcWeightedAppraisal({ ...x, [field]: val }) : x
+                            )
+                          );
+                        }}
+                        className="w-full px-1.5 py-1 rounded border border-slate-200 bg-white text-xs"
+                      >
+                        <option value="">—</option>
+                        <option value="4">4 - Exceeds</option>
+                        <option value="3">3 - Meets</option>
+                        <option value="2">2 - Partly meets</option>
+                        <option value="1">1 - Does not meet</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="text-slate-700"><strong>Evidence:</strong> {m.evidenceRationale}</p>
+                <p className="text-slate-600"><strong>Next Month Priority:</strong> {m.nextMonthCommitment}</p>
+              </Card>
+            ))}
+          </div>
+
+          {/* Existing Appraisal Records */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {appraisals.map((a) => (
+              <Card key={a.id} className="p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-slate-900">{a.employeeName}</h4>
+                    <p className="text-[11px] text-slate-500">{a.cycle} • Reviewer: {a.reviewer}</p>
+                  </div>
+                  <select
+                    value={a.status}
+                    onChange={(e) =>
+                      onSave(
+                        appraisals.map((x) =>
+                          x.id === a.id ? { ...x, status: e.target.value as AppraisalRecord['status'] } : x
+                        )
                       )
-                    )
-                  }
-                  className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-slate-50"
-                >
-                  <option value="Pending Self-Review">Pending Self-Review</option>
-                  <option value="Manager Review">Manager Review</option>
-                  <option value="Calibrated">Calibrated</option>
-                  <option value="Completed">Completed</option>
-                </select>
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="p-2 rounded-lg bg-slate-50">
-                  <span className="text-[10px] text-slate-400">Self / 4</span>
-                  <p className="font-bold flex items-center justify-center gap-1"><Star className="w-3 h-3 text-amber-500" />{a.selfRating}</p>
+                    }
+                    className="px-2 py-1 rounded border border-slate-200 bg-slate-50"
+                  >
+                    <option value="Pending Self-Review">Pending Self-Review</option>
+                    <option value="Manager Review">Manager Review</option>
+                    <option value="Calibrated">Calibrated</option>
+                    <option value="Completed">Completed</option>
+                  </select>
                 </div>
-                <div className="p-2 rounded-lg bg-indigo-50">
-                  <span className="text-[10px] text-indigo-500">Manager / 4</span>
-                  <p className="font-bold text-indigo-700">{a.managerRating}</p>
-                </div>
-                <div className="p-2 rounded-lg bg-emerald-50">
-                  <span className="text-[10px] text-emerald-600">Path</span>
-                  <p className="font-bold text-emerald-700">{a.growthPath}</p>
-                </div>
-              </div>
-              <p className="text-xs text-slate-700"><strong>Strengths:</strong> {a.strengths}</p>
-              <p className="text-xs text-slate-700"><strong>Growth Focus:</strong> {a.growthAreas}</p>
-              <div className="text-[11px] text-slate-400 flex items-center gap-1 pt-1 border-t border-slate-100">
-                <Award className="w-3.5 h-3.5 text-indigo-500" /> {a.cycle}
-              </div>
-            </Card>
-          ))}
+                <p className="text-slate-700"><strong>Strengths:</strong> {a.strengths}</p>
+                <p className="text-slate-600"><strong>Growth Focus:</strong> {a.growthAreas}</p>
+              </Card>
+            ))}
+          </div>
         </div>
       )}
 
+      {/* TAB 4: 9-BOX TALENT GRID */}
+      {tab === 'ninebox' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(['High', 'Medium', 'Low'] as const).map((pot) =>
+              (['Low', 'Medium', 'High'] as const).map((perf) => {
+                const cellEmps = nineBoxGrid.filter((n) => n.potential === pot && n.performance === perf);
+                const cellLabel =
+                  pot === 'High' && perf === 'High'
+                    ? 'Future Leaders / Stars'
+                    : pot === 'High' && perf === 'Medium'
+                    ? 'High Potential'
+                    : perf === 'High'
+                    ? 'Consistent Performer'
+                    : pot === 'Low' && perf === 'Low'
+                    ? 'Needs Immediate Support'
+                    : 'Core / Developing';
+                return (
+                  <Card
+                    key={`${pot}-${perf}`}
+                    className={`p-4 space-y-2 ${
+                      pot === 'High' && perf === 'High'
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : pot === 'Low' && perf === 'Low'
+                        ? 'bg-rose-50/50 border-rose-200'
+                        : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-900">
+                        Perf: {perf} / Pot: {pot}
+                      </span>
+                      <Badge tone="slate">{cellEmps.length}</Badge>
+                    </div>
+                    <p className="text-[11px] font-medium text-indigo-700">{cellLabel}</p>
+                    <div className="space-y-1.5 pt-1">
+                      {cellEmps.map((ce) => (
+                        <div key={ce.employeeId} className="p-2 rounded-lg bg-white border border-slate-200 text-xs">
+                          <p className="font-semibold text-slate-900">{ce.employeeName}</p>
+                          <p className="text-[10px] text-slate-500">{ce.role}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                );
+              })
+            )}
+          </div>
+
+          <Card className="overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Grid className="w-4 h-4 text-indigo-600" />
+              Calibrate Employee 9-Box Placement
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Employee</th>
+                    <th className="px-4 py-3">Performance</th>
+                    <th className="px-4 py-3">Potential</th>
+                    <th className="px-4 py-3">Evidence Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {nineBoxGrid.map((n) => (
+                    <tr key={n.employeeId}>
+                      <td className="px-4 py-3 font-semibold">{n.employeeName}</td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={n.performance}
+                          onChange={(e) =>
+                            handleNineBoxChange(n, 'performance', e.target.value as 'Low' | 'Medium' | 'High')
+                          }
+                          className="px-2 py-1 rounded border border-slate-200 bg-white"
+                        >
+                          <option value="Low">Low</option>
+                          <option value="Medium">Medium</option>
+                          <option value="High">High</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={n.potential}
+                          onChange={(e) =>
+                            handleNineBoxChange(n, 'potential', e.target.value as 'Low' | 'Medium' | 'High')
+                          }
+                          className="px-2 py-1 rounded border border-slate-200 bg-white"
+                        >
+                          <option value="Low">Low</option>
+                          <option value="Medium">Medium</option>
+                          <option value="High">High</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{n.notes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 5: PENDING CARRY-FORWARDS */}
       {tab === 'pending' && (
         <div className="space-y-3">
           {pendingCarryForwards.map((p) => (
@@ -244,6 +522,7 @@ export function PerformanceView({
         </div>
       )}
 
+      {/* TAB 6: QUARTERLY FEEDBACK */}
       {tab === 'quarterly' && (
         <div className="space-y-4">
           {quarterlyFeedbacks.map((f) => (
@@ -258,6 +537,9 @@ export function PerformanceView({
               <p className="text-slate-700"><strong>Evidence / Examples:</strong> {f.specificExamples}</p>
               <p className="text-slate-700"><strong>Areas for Improvement:</strong> {f.areasForImprovement}</p>
               <p className="text-slate-700"><strong>Next Quarter Recommendations:</strong> {f.recommendations}</p>
+              {f.employeeResponse && (
+                <p className="text-indigo-700"><strong>Employee Response:</strong> {f.employeeResponse}</p>
+              )}
             </Card>
           ))}
         </div>

@@ -20,7 +20,7 @@ export function CompensationView({
     title: '',
     points: 100,
     category: 'Execution' as RewardMilestone['category'],
-    awardedBy: 'Shubham Kumar',
+    awardedBy: 'Balaji',
   });
 
   const totalBurn = compensations.reduce((s, c) => s + c.monthlyCostInr, 0);

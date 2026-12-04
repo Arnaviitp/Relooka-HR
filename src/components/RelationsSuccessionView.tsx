@@ -20,7 +20,7 @@ export function RelationsSuccessionView({
     type: '1:1 Check-in' as RelationLog['type'],
     sentiment: 'Positive' as RelationLog['sentiment'],
     summary: '',
-    actionOwner: 'Shubham Kumar',
+    actionOwner: 'Balaji',
   });
 
   const toggleResolved = (id: string) => {

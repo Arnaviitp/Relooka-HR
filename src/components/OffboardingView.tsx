@@ -1,14 +1,22 @@
 import React, { useState } from 'react';
 import { CheckCircle2, CheckSquare, FileCheck, LogOut, Plus, ShieldAlert, Square } from 'lucide-react';
-import type { OffboardingRecord } from '../../shared/types';
-import { Badge, Card, Modal, ProgressBar } from './ui';
+import type { AssetAccessItem, Employee, LeaveRequest, OffboardingRecord } from '../../shared/types';
+import { Badge, Card, Modal, PageHeader, ProgressBar } from './ui';
 
 export function OffboardingView({
   offboardings,
+  employees,
+  assets,
+  leaveRequests,
   onSave,
+  onSaveAssets,
 }: {
   offboardings: OffboardingRecord[];
+  employees: Employee[];
+  assets: AssetAccessItem[];
+  leaveRequests: LeaveRequest[];
   onSave: (updated: OffboardingRecord[]) => void;
+  onSaveAssets: (updated: AssetAccessItem[]) => void;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState({
@@ -80,10 +88,14 @@ export function OffboardingView({
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.employeeName.trim() || !form.role.trim()) return;
+    const matchedEmp = employees.find(
+      (e) => e.name.toLowerCase() === form.employeeName.trim().toLowerCase()
+    );
     const item: OffboardingRecord = {
       id: `off-${Date.now()}`,
+      employeeId: matchedEmp?.id,
       employeeName: form.employeeName,
-      role: form.role,
+      role: matchedEmp?.role || form.role,
       lastWorkingDay: form.lastWorkingDay,
       reason: form.reason,
       status: 'Initiated',
@@ -212,27 +224,86 @@ export function OffboardingView({
                 </div>
               )}
 
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                {o.checklist.map((step) => (
-                  <button
-                    key={step.id}
-                    onClick={() => toggleStep(o.id, step.id)}
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-slate-50 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      {step.done ? (
-                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {o.checklist.map((step) => (
+                    <button
+                      key={step.id}
+                      onClick={() => toggleStep(o.id, step.id)}
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-slate-50 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {step.done ? (
+                          <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                        )}
+                        <span className={step.done ? 'line-through text-slate-400' : 'text-slate-700'}>
+                          {step.label}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400">{step.owner}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Connected Day-1 Asset & Access Register */}
+                {(() => {
+                  const empAssets = assets.filter(
+                    (a) =>
+                      (o.employeeId && a.employeeId === o.employeeId) ||
+                      a.employeeName.toLowerCase() === o.employeeName.toLowerCase()
+                  );
+                  const empLeaves = leaveRequests.filter(
+                    (l) =>
+                      ((o.employeeId && l.employeeId === o.employeeId) ||
+                        l.employeeName.toLowerCase() === o.employeeName.toLowerCase()) &&
+                      l.status !== 'Returned' &&
+                      l.status !== 'Rejected' &&
+                      l.status !== 'Cancelled'
+                  );
+                  return (
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                      <p className="font-bold text-slate-900">
+                        Connected Day-1 Asset &amp; Access Recovery ({empAssets.length})
+                      </p>
+                      {empAssets.length === 0 ? (
+                        <p className="text-slate-500">No active assets/credentials linked in register.</p>
                       ) : (
-                        <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                        empAssets.map((a) => (
+                          <div key={a.id} className="flex items-center justify-between gap-2 bg-white p-2 rounded-lg border border-slate-100">
+                            <div>
+                              <span className="font-medium text-slate-800">{a.assetName}</span>
+                              <span className="text-[10px] text-slate-400 ml-2 font-mono">{a.identifier}</span>
+                            </div>
+                            <select
+                              value={a.returnStatus}
+                              onChange={(e) =>
+                                onSaveAssets(
+                                  assets.map((x) =>
+                                    x.id === a.id
+                                      ? { ...x, returnStatus: e.target.value as AssetAccessItem['returnStatus'] }
+                                      : x
+                                  )
+                                )
+                              }
+                              className="px-2 py-1 rounded border border-slate-200 bg-white"
+                            >
+                              <option value="Assigned">Assigned</option>
+                              <option value="Returned">Returned</option>
+                              <option value="Revoked">Revoked</option>
+                              <option value="Pending">Pending</option>
+                            </select>
+                          </div>
+                        ))
                       )}
-                      <span className={step.done ? 'line-through text-slate-400' : 'text-slate-700'}>
-                        {step.label}
-                      </span>
+                      {empLeaves.length > 0 && (
+                        <p className="text-amber-700 font-medium">
+                          Open Leave / Handover Record(s): {empLeaves.map((l) => l.requestCode).join(', ')}
+                        </p>
+                      )}
                     </div>
-                    <span className="text-[11px] text-slate-400">{step.owner}</span>
-                  </button>
-                ))}
-              </div>
+                  );
+                })()}
 
               {/* Final Exit Clearance Gate */}
               <div className="p-4 rounded-xl bg-slate-900 text-white text-xs space-y-3">

@@ -4,7 +4,12 @@ import type {
   DailyTask,
   EmailLogEntry,
   HrDatabase,
+  KpiKraItem,
+  LeavePolicyConfig,
+  LeaveRequest,
+  NineBoxEntry,
   QuarterlyFeedback,
+  SheetsSyncRecord,
   TrafficLight,
   UserRole,
   WorkSubmission,
@@ -21,6 +26,10 @@ export function setAuthToken(token: string | null) {
   }
 }
 
+export function getAuthToken(): string | null {
+  return authToken;
+}
+
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -28,17 +37,60 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<T> {
+  if (!res.ok) {
+    let msg = fallbackMsg;
+    try {
+      const err = (await res.json()) as { error?: string };
+      if (err.error) msg = err.error;
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface RosterItem {
+  id: string;
+  employeeCode: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string;
+  accessRole: UserRole;
+  status: string;
+}
+
+export async function fetchAuthRoster(): Promise<{
+  organization: HrDatabase['organization'];
+  roster: RosterItem[];
+}> {
+  const res = await fetch('/api/auth/roster');
+  return parseJsonOrThrow(res, 'Failed to load verified roster');
+}
+
 export async function loginUser(
   employeeId?: string,
-  role?: UserRole
+  email?: string
 ): Promise<{ user: AuthUser; token: string }> {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ employeeId, role }),
+    body: JSON.stringify({ employeeId, email }),
   });
-  if (!res.ok) throw new Error('Login failed');
-  const data = (await res.json()) as { user: AuthUser; token: string };
+  const data = await parseJsonOrThrow<{ user: AuthUser; token: string }>(res, 'Login failed');
+  setAuthToken(data.token);
+  return data;
+}
+
+export async function switchAdminRole(role: UserRole): Promise<{ user: AuthUser; token: string }> {
+  const res = await fetch('/api/auth/switch-role', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ role }),
+  });
+  const data = await parseJsonOrThrow<{ user: AuthUser; token: string }>(res, 'Role switch failed');
   setAuthToken(data.token);
   return data;
 }
@@ -53,41 +105,165 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
 
 export async function fetchDatabase(): Promise<HrDatabase> {
   const res = await fetch('/api/db', { headers: authHeaders() });
-  if (!res.ok) throw new Error('Failed to load HR database');
-  return res.json();
+  return parseJsonOrThrow(res, 'Failed to load HR database');
 }
 
 export async function resetDatabaseApi(): Promise<HrDatabase> {
   const res = await fetch('/api/db/reset', { method: 'POST', headers: authHeaders() });
-  if (!res.ok) throw new Error('Failed to reset HR database');
-  return res.json();
+  return parseJsonOrThrow(res, 'Failed to reset HR database');
+}
+
+export async function backupDatabaseApi(): Promise<{ ok: boolean; backupFile: string }> {
+  const res = await fetch('/api/db/backup', { method: 'POST', headers: authHeaders() });
+  return parseJsonOrThrow(res, 'Failed to create backup');
 }
 
 export async function saveSection<K extends keyof HrDatabase>(
   section: K,
-  data: HrDatabase[K],
-  actor?: AuthUser | null
+  data: HrDatabase[K]
 ): Promise<void> {
   const res = await fetch(`/api/section/${String(section)}`, {
     method: 'PUT',
-    headers: authHeaders({
-      'Content-Type': 'application/json',
-      ...(actor ? { 'x-actor-name': actor.name, 'x-actor-role': actor.role } : {}),
-    }),
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ data }),
   });
-  if (!res.ok) throw new Error(`Failed to save ${String(section)}`);
+  await parseJsonOrThrow(res, `Failed to save ${String(section)}`);
 }
 
+// Leave Management APIs
+export async function fetchLeaveDashboard(date?: string) {
+  const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+  const res = await fetch(`/api/leaves/dashboard${qs}`, { headers: authHeaders() });
+  return parseJsonOrThrow<Record<string, unknown>>(res, 'Failed to fetch leave dashboard');
+}
+
+export async function createLeaveRequestApi(payload: {
+  employeeId: string;
+  leaveType: string;
+  startDate: string;
+  lastDate: string;
+  expectedReturnDate?: string;
+  reason: string;
+  pendingResponsibilities: string;
+  handoverPersonId?: string;
+  handoverPersonName: string;
+  coveringResponsibilities: string;
+  coveringDeadline?: string;
+  postReturnWork: string;
+}): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch('/api/leaves', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Failed to submit leave request');
+}
+
+export async function parseLeaveEmailApi(payload: {
+  senderEmail: string;
+  subject: string;
+  body: string;
+}): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch('/api/leaves/parse-email', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Failed to process leave email');
+}
+
+export async function pollGmailLeavesApi(): Promise<{
+  connected: boolean;
+  scannedCount: number;
+  imported: LeaveRequest[];
+  error?: string;
+  leaveRequests: LeaveRequest[];
+}> {
+  const res = await fetch('/api/leaves/poll-gmail', {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return parseJsonOrThrow(res, 'Failed to poll Gmail');
+}
+
+export async function decideLeaveApi(
+  leaveId: string,
+  decision: 'Approved' | 'Rejected',
+  comments: string
+): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch(`/api/leaves/${leaveId}/decision`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ decision, comments }),
+  });
+  return parseJsonOrThrow(res, 'Leave approval failed');
+}
+
+export async function updateLeaveStatusApi(
+  leaveId: string,
+  status: 'Cancelled' | 'On Leave' | 'Returned',
+  actualReturnDate?: string
+): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch(`/api/leaves/${leaveId}/status`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ status, actualReturnDate }),
+  });
+  return parseJsonOrThrow(res, 'Failed to update leave status');
+}
+
+export async function respondHandoverApi(
+  leaveId: string,
+  handoverId: string,
+  acceptanceStatus: 'Accepted' | 'Declined',
+  note?: string
+): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch(`/api/leaves/${leaveId}/handovers/${handoverId}/respond`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ acceptanceStatus, note }),
+  });
+  return parseJsonOrThrow(res, 'Failed to respond to handover');
+}
+
+export async function togglePostReturnItemApi(
+  leaveId: string,
+  itemId: string
+): Promise<{ leave: LeaveRequest; leaveRequests: LeaveRequest[] }> {
+  const res = await fetch(`/api/leaves/${leaveId}/return-checklist/${itemId}`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return parseJsonOrThrow(res, 'Failed to update checklist item');
+}
+
+export async function saveLeavePolicyApi(
+  policy: LeavePolicyConfig
+): Promise<{ leavePolicy: LeavePolicyConfig }> {
+  const res = await fetch('/api/leaves/policy', {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(policy),
+  });
+  return parseJsonOrThrow(res, 'Failed to update leave policy');
+}
+
+// Drive & Sheets
 export async function fetchLiveDriveFiles(): Promise<{
   connected: boolean;
   folderId: string;
   error?: string;
-  files: Array<{ id: string; name: string; mimeType: string; size?: string }>;
+  files: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    size?: string;
+    extractedPreview?: string;
+    duplicateOf?: string;
+  }>;
 }> {
   const res = await fetch('/api/drive/live-files', { headers: authHeaders() });
-  if (!res.ok) throw new Error('Failed to inspect Drive folder');
-  return res.json();
+  return parseJsonOrThrow(res, 'Failed to inspect Drive folder');
 }
 
 export async function verifyDriveSubmission(payload: {
@@ -97,29 +273,39 @@ export async function verifyDriveSubmission(payload: {
   submissionLink: string;
   fileName: string;
   contentNotes?: string;
+  dueDate?: string;
 }): Promise<{ submission: WorkSubmission; workSubmissions: WorkSubmission[] }> {
   const res = await fetch('/api/drive/verify', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Drive verification failed');
-  return res.json();
+  return parseJsonOrThrow(res, 'Drive verification failed');
 }
 
 export async function overrideVerification(payload: {
   submissionId: string;
   trafficLight: TrafficLight;
   reason: string;
-  reviewer: string;
 }): Promise<{ workSubmissions: WorkSubmission[] }> {
   const res = await fetch('/api/drive/override', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Override failed');
-  return res.json();
+  return parseJsonOrThrow(res, 'Override failed');
+}
+
+export async function syncGoogleSheetsApi(tabs?: string[]): Promise<{
+  syncRecord: SheetsSyncRecord;
+  sheetsSyncLogs: SheetsSyncRecord[];
+}> {
+  const res = await fetch('/api/sheets/sync', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ tabs }),
+  });
+  return parseJsonOrThrow(res, 'Google Sheets sync failed');
 }
 
 export async function recommendDailyTasks(
@@ -130,8 +316,29 @@ export async function recommendDailyTasks(
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ employeeId }),
   });
-  if (!res.ok) throw new Error('Task recommendation failed');
-  return res.json();
+  return parseJsonOrThrow(res, 'Task recommendation failed');
+}
+
+export async function recommendKpiApi(
+  employeeId: string
+): Promise<{ created: KpiKraItem | null; kpis: KpiKraItem[] }> {
+  const res = await fetch('/api/kpis/recommend', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ employeeId }),
+  });
+  return parseJsonOrThrow(res, 'KPI recommendation failed');
+}
+
+export async function saveNineBoxEntryApi(
+  entry: NineBoxEntry
+): Promise<{ nineBoxGrid: NineBoxEntry[] }> {
+  const res = await fetch('/api/performance/nine-box', {
+    method: 'PUT',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(entry),
+  });
+  return parseJsonOrThrow(res, 'Failed to save 9-Box Grid placement');
 }
 
 export async function submitQuarterlyFeedback(
@@ -142,40 +349,46 @@ export async function submitQuarterlyFeedback(
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const err = (await res.json()) as { error?: string };
-    throw new Error(err.error || 'Failed to submit feedback');
-  }
-  return res.json();
+  return parseJsonOrThrow(res, 'Failed to submit feedback');
+}
+
+export async function approveTestEmailApi(): Promise<{
+  notificationConfig: HrDatabase['notificationConfig'];
+}> {
+  const res = await fetch('/api/notifications/approve-test', {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return parseJsonOrThrow(res, 'Failed to approve test email');
 }
 
 export async function triggerNotification(
   type: 'Test Email' | 'Daily Assignment' | 'Management Summary'
-): Promise<{ emailLogs: EmailLogEntry[] }> {
+): Promise<{ emailLogs: EmailLogEntry[]; notificationConfig: HrDatabase['notificationConfig'] }> {
   const res = await fetch('/api/notifications/send', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ type }),
   });
-  if (!res.ok) throw new Error('Failed to trigger notification');
-  return res.json();
+  return parseJsonOrThrow(res, 'Failed to trigger notification');
 }
 
 export async function sendAgentMessage(
   message: string,
-  apiKey?: string
+  apiKey?: string,
+  confirmAction = false
 ): Promise<{
   reply: string;
   actions: AgentAction[];
   suggestedPrompts: string[];
   mutated: boolean;
+  pendingConfirmation?: { id: string; summary: string; command: string };
   db?: HrDatabase;
 }> {
   const res = await fetch('/api/agent/chat', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ message, apiKey: apiKey || undefined }),
+    body: JSON.stringify({ message, apiKey: apiKey || undefined, confirmAction }),
   });
-  if (!res.ok) throw new Error('AI Agent request failed');
-  return res.json();
+  return parseJsonOrThrow(res, 'AI Agent request failed');
 }

@@ -1,16 +1,18 @@
 export type ModuleId =
   | 'overview'
+  | 'leave-management'
+  | 'employee-profile'
   | 'departments'
   | 'drive-verifier'
   | 'sheets-sync'
   | 'daily-tasks'
   | 'notifications'
   | 'onboarding'
-  | 'kpi-kra'
-  | 'learning'
   | 'recruitment'
   | 'interviews'
+  | 'kpi-kra'
   | 'performance'
+  | 'learning'
   | 'retention'
   | 'compensation'
   | 'relations-succession'
@@ -38,6 +40,27 @@ export interface AuditLogEntry {
   details: string;
 }
 
+export interface AgentActivityLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  actionType: string;
+  category:
+    | 'Leave'
+    | 'Drive'
+    | 'Sheets'
+    | 'Email'
+    | 'KPI/Tasks'
+    | 'Onboarding/Offboarding'
+    | 'Chat'
+    | 'System';
+  target: string;
+  result: 'Success' | 'Pending Approval' | 'Blocked' | 'Error';
+  requiresApproval: boolean;
+  approvedBy?: string;
+  details: string;
+}
+
 export interface DepartmentRole {
   id: string;
   title: string;
@@ -62,6 +85,9 @@ export interface Employee {
   role: string;
   department: string;
   email: string;
+  emailVerified?: boolean;
+  instaHandle?: string;
+  linkedinUrl?: string;
   engagementType: 'Co-Founder' | 'Core Team' | 'Advisor' | 'Pro-Bono' | 'Stipend' | 'Contractor';
   workMode: 'Remote' | 'Hybrid' | 'On-site';
   weeklyHours: number;
@@ -123,25 +149,47 @@ export interface AssetAccessItem {
   returnStatus: 'Assigned' | 'Returned' | 'Revoked' | 'Pending';
 }
 
-export type TrafficLight = 'GREEN' | 'YELLOW' | 'RED';
+export type TrafficLight = 'GREEN' | 'YELLOW' | 'RED' | 'NOT_DUE';
+
+export type AuthenticityLabel =
+  | 'Verified'
+  | 'Partially Verified'
+  | 'Requires Human Review'
+  | 'Unable to Verify';
 
 export interface WorkSubmission {
   id: string;
+  taskCode?: string;
   employeeId: string;
   employeeName: string;
   department: string;
   date: string;
+  dueDate?: string;
   assignedTask: string;
   kra: string;
   kpi: string;
   expectedOutput: string;
   driveFolder: string;
+  driveFileId?: string;
   submissionLink: string;
   fileName: string;
-  aiVerificationStatus: 'Verified' | 'Partially Verified' | 'Unverifiable';
+  aiVerificationStatus: AuthenticityLabel;
   trafficLight: TrafficLight;
   aiExplanation: string;
   missingItems: string[];
+  authenticityChecks?: {
+    contentInspected: boolean;
+    metadataChecked: boolean;
+    duplicateDetected: boolean;
+    versionOrModifiedTime?: string;
+    evidenceSummary: string;
+    limitations: string[];
+  };
+  aiOriginalResult?: {
+    trafficLight: TrafficLight;
+    aiVerificationStatus: AuthenticityLabel;
+    aiExplanation: string;
+  };
   managerFeedback?: string;
   managerOverride?: {
     trafficLight: TrafficLight;
@@ -154,6 +202,7 @@ export interface WorkSubmission {
 
 export interface DailyTask {
   id: string;
+  taskCode?: string;
   employeeId: string;
   employeeName: string;
   department: string;
@@ -167,7 +216,7 @@ export interface DailyTask {
   kpi: string;
   source: 'AI Recommended' | 'Manual';
   approvedByManager: boolean;
-  status: 'Assigned' | 'Submitted' | 'GREEN' | 'YELLOW' | 'RED' | 'Cancelled';
+  status: 'Assigned' | 'Submitted' | 'GREEN' | 'YELLOW' | 'RED' | 'NOT_DUE' | 'Cancelled';
 }
 
 export interface PendingCarryForward {
@@ -208,6 +257,155 @@ export interface QuarterlyFeedback {
   employeeResponse?: string;
 }
 
+export type LeaveStatus =
+  | 'Pending Approval'
+  | 'Approved'
+  | 'Rejected'
+  | 'Cancelled'
+  | 'On Leave'
+  | 'Returned';
+
+export interface LeaveHandover {
+  id: string;
+  originalEmployeeId: string;
+  originalEmployeeName: string;
+  coveringEmployeeId: string;
+  coveringEmployeeName: string;
+  coveringEmployeeEmail?: string;
+  taskOrResponsibility: string;
+  expectedDeliverable: string;
+  deadline: string;
+  currentProgress: string;
+  driveReference?: string;
+  handoverDate: string;
+  acceptanceStatus: 'Pending' | 'Accepted' | 'Declined';
+  acceptedAt?: string;
+  acceptanceNote?: string;
+}
+
+export interface PostReturnTask {
+  id: string;
+  title: string;
+  source:
+    | 'Missed During Leave'
+    | 'Pending Assignment'
+    | 'Handed Over'
+    | 'Awaiting Attention'
+    | 'Newly Assigned'
+    | 'Upcoming Deadline'
+    | 'Follow-Up';
+  dueDate?: string;
+  completed: boolean;
+  completedAt?: string;
+}
+
+export interface LeaveApprovalHistoryEntry {
+  action: string;
+  actor: string;
+  actorEmail?: string;
+  timestamp: string;
+  comment?: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  requestCode: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  designation: string;
+  officialEmail: string;
+  leaveType: string;
+  requestDate: string;
+  startDate: string;
+  lastDate: string;
+  expectedReturnDate: string;
+  actualReturnDate?: string;
+  numberOfDays: number;
+  reason: string;
+  pendingResponsibilities: string;
+  handoverPersonId?: string;
+  handoverPersonName: string;
+  coveringResponsibilities: string;
+  postReturnWork: string;
+  handovers: LeaveHandover[];
+  postReturnChecklist: PostReturnTask[];
+  approvingManager: string;
+  approvingManagerEmail: string;
+  approvalDecisionDate?: string;
+  approvalComments?: string;
+  status: LeaveStatus;
+  source: 'Email' | 'In-Platform';
+  sourceEmailMessageId?: string;
+  clarificationNeeded?: string;
+  auditHistory: LeaveApprovalHistoryEntry[];
+}
+
+export interface LeavePolicyRule {
+  id: string;
+  leaveType: string;
+  annualQuotaDays: number | null;
+  requiresHandover: boolean;
+  minNoticeDays: number;
+  description: string;
+}
+
+export interface LeavePolicyConfig {
+  workingDays: string[];
+  policyConfigured: boolean;
+  policySourceNote: string;
+  finalApproverName: string;
+  finalApproverEmail: string;
+  rules: LeavePolicyRule[];
+}
+
+export interface WeeklyDeliverable {
+  id: string;
+  week: number;
+  dueDate: string;
+  milestone: string;
+  owners: string;
+  deliverable: string;
+  status: 'Completed' | 'In Progress' | 'Not Started' | 'Delayed';
+  evidenceLink?: string;
+  blocker?: string;
+  completionDate?: string;
+  onTime?: 'Yes' | 'No' | '';
+  qualityRating?: 'Exceeds' | 'Meets' | 'Partly meets' | 'Does not meet' | '';
+}
+
+export interface MonthlyAppraisalScore {
+  id: string;
+  reviewMonth: string;
+  employeeId: string;
+  employeeName: string;
+  workstream: string;
+  inCoCreateSixMemberGroup: boolean;
+  weeklyRhythmRating: 1 | 2 | 3 | 4 | null;
+  workstreamDeliverablesRating: 1 | 2 | 3 | 4 | null;
+  teamPanelOutcomesRating: 1 | 2 | 3 | 4 | null;
+  collaborationDocsRating: 1 | 2 | 3 | 4 | null;
+  weightedScoreOutOf4: number | null;
+  scoreOutOf100: number | null;
+  overallRating: 'Exceeds' | 'Meets' | 'Partly meets' | 'Does not meet' | 'Unrated';
+  evidenceRationale: string;
+  managerFeedback: string;
+  memberComments: string;
+  nextMonthCommitment: string;
+}
+
+export interface NineBoxEntry {
+  employeeId: string;
+  employeeName: string;
+  role: string;
+  performance: 'Low' | 'Medium' | 'High';
+  potential: 'Low' | 'Medium' | 'High';
+  notes: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 export interface NotificationConfig {
   enabled: boolean;
   timezone: string;
@@ -215,6 +413,10 @@ export interface NotificationConfig {
   senderEmail: string;
   adminEmails: string[];
   verified: boolean;
+  testEmailApproved: boolean;
+  testEmailApprovedAt?: string;
+  testEmailApprovedBy?: string;
+  leavePollingEnabled: boolean;
 }
 
 export interface EmailLogEntry {
@@ -226,12 +428,28 @@ export interface EmailLogEntry {
     | 'Management Summary'
     | 'Deadline Reminder'
     | 'Submission Confirmation'
+    | 'Leave Request'
+    | 'Leave Approval'
+    | 'Leave Handover'
+    | 'Return-to-Work'
     | 'Recruitment'
     | 'Offboarding'
     | 'Test Email';
   subject: string;
-  status: 'Sent' | 'Queued' | 'Failed' | 'Dry-Run (Needs Gmail OAuth)';
+  status: 'Sent' | 'Queued' | 'Failed' | 'Dry-Run (Needs Gmail OAuth)' | 'Blocked (Needs Test Approval)';
+  dedupeKey?: string;
   note?: string;
+}
+
+export interface SheetsSyncRecord {
+  id: string;
+  timestamp: string;
+  spreadsheetId: string;
+  tabsSynced: string[];
+  rowsWritten: number;
+  status: 'Synced' | 'Partial' | 'Failed';
+  error?: string;
+  triggeredBy: string;
 }
 
 export interface IntegrationState {
@@ -490,18 +708,31 @@ export interface HrDatabase {
     tagline: string;
     officialEmail: string;
     driveFolderUrl: string;
+    spreadsheetId: string;
+    spreadsheetUrl: string;
     hrLeads: string[];
+    finalLeaveApprover: {
+      employeeId: string;
+      name: string;
+      email: string;
+    };
   };
   departments: Department[];
   employees: Employee[];
+  leavePolicy: LeavePolicyConfig;
+  leaveRequests: LeaveRequest[];
   onboardingCharters: OnboardingCharter[];
   assets: AssetAccessItem[];
   workSubmissions: WorkSubmission[];
   dailyTasks: DailyTask[];
+  weeklyDeliverables: WeeklyDeliverable[];
+  monthlyAppraisals: MonthlyAppraisalScore[];
+  nineBoxGrid: NineBoxEntry[];
   pendingCarryForwards: PendingCarryForward[];
   quarterlyFeedbacks: QuarterlyFeedback[];
   notificationConfig: NotificationConfig;
   emailLogs: EmailLogEntry[];
+  sheetsSyncLogs: SheetsSyncRecord[];
   integrations: IntegrationState[];
   collegeTargets: CollegeTarget[];
   distributions: DistributionRecord[];
@@ -518,6 +749,7 @@ export interface HrDatabase {
   successionPlans: SuccessionPlan[];
   offboardings: OffboardingRecord[];
   auditLogs: AuditLogEntry[];
+  agentActivityLogs: AgentActivityLogEntry[];
 }
 
 export interface AgentAction {
@@ -533,4 +765,9 @@ export interface AgentMessage {
   timestamp: string;
   actions?: AgentAction[];
   suggestedPrompts?: string[];
+  pendingConfirmation?: {
+    id: string;
+    summary: string;
+    command: string;
+  };
 }

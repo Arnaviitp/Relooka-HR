@@ -8,7 +8,8 @@
     "dev": "concurrently -k -n \"API,WEB\" -c \"cyan,magenta\" \"tsx watch server/index.ts\" \"vite\"",
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/hr-agent.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

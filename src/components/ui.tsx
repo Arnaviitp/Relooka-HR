@@ -1,6 +1,56 @@
 import React from 'react';
 import { X } from 'lucide-react';
 
+/**
+ * Official ReLooka logo component enforcing consistent aspect ratio and crisp contrast
+ * across dark sidebars, light headers, login cards, and footers.
+ */
+export function RelookaLogo({
+  size = 'md',
+  variant = 'dark',
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  variant?: 'dark' | 'light';
+}) {
+  const heightCls =
+    size === 'sm' ? 'h-6' : size === 'lg' ? 'h-11' : 'h-8';
+  return (
+    <div
+      className={`inline-flex items-center shrink-0 rounded-lg overflow-hidden ${
+        variant === 'light'
+          ? 'bg-black px-2.5 py-1.5 border border-slate-800/40 shadow-xs'
+          : ''
+      }`}
+    >
+      <img
+        src="/relooka-logo.jpg"
+        alt="ReLooka Official Logo"
+        className={`${heightCls} w-auto max-w-none shrink-0 object-contain select-none`}
+      />
+    </div>
+  );
+}
+
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+}: {
+  title: string;
+  subtitle: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-lg font-bold text-slate-900 tracking-tight">{title}</h2>
+        <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
 export function Card({
   children,
   className = '',
@@ -40,14 +90,14 @@ export function StatCard({
   return (
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
             {label}
           </p>
           <p className="mt-1.5 text-2xl font-bold text-slate-900">{value}</p>
           {subtext && <p className="mt-1 text-xs text-slate-500">{subtext}</p>}
         </div>
-        <div className={`p-2.5 rounded-lg ${toneMap[tone]}`}>{icon}</div>
+        <div className={`p-2.5 rounded-lg shrink-0 ${toneMap[tone]}`}>{icon}</div>
       </div>
     </Card>
   );
