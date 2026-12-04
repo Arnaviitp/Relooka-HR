@@ -404,6 +404,11 @@ describe('Relooka HR AI Agent — End-to-End Acceptance Suite', () => {
 
     // Sheets sync matrices include Master, Daily Work Log, Leave Register, Performance, and 10 employee tabs (no Sheet1 overwrite)
     const db = loadDatabase();
+    assert.equal(db.notificationConfig.senderEmail, 'gnanabalaji1195@gmail.com');
+    assert.ok(
+      !JSON.stringify(db).toLowerCase().includes('akapoor.kapoor73@gmail.com'),
+      'Personal account akapoor.kapoor73@gmail.com must not appear in HR database'
+    );
     const matrices = buildAllSheetsMatrices(db);
     assert.ok(matrices.some((m) => m.tabName === 'Master Employee Tracker'));
     assert.ok(matrices.some((m) => m.tabName === 'Leave Register' && m.rows.length >= 2));

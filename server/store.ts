@@ -55,6 +55,11 @@ function applyVerifiedMigrations(parsed: Partial<HrDatabase>, seed: HrDatabase):
     notificationConfig: {
       ...seed.notificationConfig,
       ...(parsed.notificationConfig || {}),
+      senderEmail:
+        !parsed.notificationConfig?.senderEmail ||
+        parsed.notificationConfig.senderEmail === 'akapoor.kapoor73@gmail.com'
+          ? 'gnanabalaji1195@gmail.com'
+          : parsed.notificationConfig.senderEmail,
       // Management confirmation: send daily summaries exclusively to Balaji
       adminEmails: ['gnanabalaji1195@gmail.com'],
     },

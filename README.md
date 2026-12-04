@@ -44,7 +44,7 @@ Production-ready internal operations, Leave Automation, Drive Verification, Goog
 | `OPENAI_API_KEY` | Optional | Optional LLM enrichment in AI HR Agent |
 
 ### Google CLI Integrations
-- **Google Drive (`gdrive`) & Google Sheets (`gsheets`):** Connected via Antigravity plugin CLI (`akapoor.kapoor73@gmail.com`).
+- **Google Drive (`gdrive`) & Google Sheets (`gsheets`):** Connected via the authorized HR / Manager Google Workspace account.
 - **Gmail (`gmail`) & Google Calendar (`gcalendar`):** Plugin CLIs installed; Gmail requires granting `gmail.modify`/`gmail.send` OAuth scopes in Antigravity Plugins Manager (currently returns `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT`), and Google Calendar requires sign-in via Plugins Manager. Until authorized, automated emails log honestly as `Dry-Run (Needs Gmail OAuth)` / `Blocked (Needs Test Approval)` without faking sends.
 
 ## Commands
