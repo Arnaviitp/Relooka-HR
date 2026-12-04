@@ -78,6 +78,32 @@ function applyVerifiedMigrations(parsed: Partial<HrDatabase>, seed: HrDatabase):
     };
   });
 
+  // Ensure AI & ML department exists and Arnav Anand is mapped to AI & ML (per Sheet1 & confirmation)
+  if (!merged.departments.some((d) => d.id === 'dept-aiml' || d.name === 'AI & ML')) {
+    const aimlDept = seed.departments.find((d) => d.id === 'dept-aiml');
+    if (aimlDept) merged.departments = [...merged.departments, aimlDept];
+  }
+  merged.employees = merged.employees.map((emp) =>
+    emp.id === 'emp-arnav'
+      ? { ...emp, department: 'AI & ML', role: 'AI & ML Engineer' }
+      : emp
+  );
+  merged.workSubmissions = (merged.workSubmissions || []).map((s) =>
+    s.employeeId === 'emp-arnav' ? { ...s, department: 'AI & ML' } : s
+  );
+  merged.kpis = (merged.kpis || []).map((k) =>
+    k.employeeId === 'emp-arnav' ? { ...k, role: 'AI & ML Engineer' } : k
+  );
+  merged.learningPlans = (merged.learningPlans || []).map((l) =>
+    l.employeeId === 'emp-arnav' ? { ...l, role: 'AI & ML Engineer' } : l
+  );
+  merged.appraisals = (merged.appraisals || []).map((a) =>
+    a.employeeId === 'emp-arnav' ? { ...a, role: 'AI & ML Engineer' } : a
+  );
+  merged.nineBoxGrid = (merged.nineBoxGrid || []).map((n) =>
+    n.employeeId === 'emp-arnav' ? { ...n, role: 'AI & ML Engineer' } : n
+  );
+
   // Ensure Rahul Gugulothu (verified in Sheet1) exists in employees
   if (!merged.employees.some((e) => e.id === 'emp-rahul')) {
     const rahul = seedById.get('emp-rahul');

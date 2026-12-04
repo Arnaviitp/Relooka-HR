@@ -83,10 +83,10 @@ export function DepartmentsView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">
-            Department &amp; Role Management (6 Core Teams)
+            Department &amp; Role Management ({db.departments.length} Teams)
           </h2>
           <p className="text-xs text-slate-500">
-            Technical, Marketing, Finance, Operations, HR, and Legal governance with verified employee assignments.
+            Technical, Marketing, Finance, Operations, HR, Legal, and AI &amp; ML governance with verified employee assignments.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -106,7 +106,7 @@ export function DepartmentsView({
       </div>
 
       {/* Department Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
         {db.departments.map((d) => {
           const count = db.employees.filter((e) => e.department === d.name).length;
           const active = dept?.id === d.id;
@@ -208,13 +208,16 @@ export function DepartmentsView({
                 <div className="space-y-2.5">
                   {deptEmployees.map((e) => (
                     <div key={e.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900">
-                          {e.name} <span className="text-slate-400 font-normal">({e.employeeCode})</span>
+                          {e.name}{' '}
+                          <span className="text-slate-400 font-normal whitespace-nowrap">
+                            ({e.employeeCode})
+                          </span>
                         </span>
                         <Badge tone="indigo">{e.role}</Badge>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-1">
+                      <p className="text-[11px] text-slate-500 mt-1 break-all">
                         Reports to: {e.manager} • Email: {e.email}
                       </p>
                     </div>
