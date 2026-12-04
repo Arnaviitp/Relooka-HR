@@ -65,7 +65,7 @@ describe('Relooka HR AI Agent — End-to-End Acceptance Suite', () => {
     // Public roster includes all 10 verified employees
     const rosterRes = await req('/api/auth/roster');
     assert.equal(rosterRes.status, 200);
-    const roster = rosterRes.json.roster as Array<{ id: string; email: string; department: string }>;
+    const roster = rosterRes.json.roster as Array<{ id: string; email: string; department: string; role: string }>;
     assert.equal(roster.length, 10);
     assert.equal(
       roster.find((r) => r.id === 'emp-balaji')?.email,
@@ -78,6 +78,10 @@ describe('Relooka HR AI Agent — End-to-End Acceptance Suite', () => {
     assert.equal(
       roster.find((r) => r.id === 'emp-arnav')?.department,
       'AI & ML'
+    );
+    assert.equal(
+      roster.find((r) => r.id === 'emp-arnav')?.role,
+      'AI Engineer'
     );
     assert.equal(
       roster.find((r) => r.id === 'emp-arnav')?.email,

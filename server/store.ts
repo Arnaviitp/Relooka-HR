@@ -78,30 +78,42 @@ function applyVerifiedMigrations(parsed: Partial<HrDatabase>, seed: HrDatabase):
     };
   });
 
-  // Ensure AI & ML department exists and Arnav Anand is mapped to AI & ML (per Sheet1 & confirmation)
+  // Ensure AI & ML department exists with AI Engineer role, remove deprecated Cybersecurity role, and map Arnav Anand
+  merged.departments = merged.departments.map((d) => {
+    if (d.id === 'dept-tech') {
+      return { ...d, roles: d.roles.filter((r) => r.id !== 'role-sec' && r.title !== 'Cybersecurity & Fraud Detection Expert') };
+    }
+    if (d.id === 'dept-aiml' || d.name === 'AI & ML') {
+      return {
+        ...d,
+        roles: d.roles.map((r) => (r.id === 'role-aiml' ? { ...r, title: 'AI Engineer' } : r)),
+      };
+    }
+    return d;
+  });
   if (!merged.departments.some((d) => d.id === 'dept-aiml' || d.name === 'AI & ML')) {
     const aimlDept = seed.departments.find((d) => d.id === 'dept-aiml');
     if (aimlDept) merged.departments = [...merged.departments, aimlDept];
   }
   merged.employees = merged.employees.map((emp) =>
     emp.id === 'emp-arnav'
-      ? { ...emp, department: 'AI & ML', role: 'AI & ML Engineer' }
+      ? { ...emp, department: 'AI & ML', role: 'AI Engineer' }
       : emp
   );
   merged.workSubmissions = (merged.workSubmissions || []).map((s) =>
     s.employeeId === 'emp-arnav' ? { ...s, department: 'AI & ML' } : s
   );
   merged.kpis = (merged.kpis || []).map((k) =>
-    k.employeeId === 'emp-arnav' ? { ...k, role: 'AI & ML Engineer' } : k
+    k.employeeId === 'emp-arnav' ? { ...k, role: 'AI Engineer' } : k
   );
   merged.learningPlans = (merged.learningPlans || []).map((l) =>
-    l.employeeId === 'emp-arnav' ? { ...l, role: 'AI & ML Engineer' } : l
+    l.employeeId === 'emp-arnav' ? { ...l, role: 'AI Engineer' } : l
   );
   merged.appraisals = (merged.appraisals || []).map((a) =>
-    a.employeeId === 'emp-arnav' ? { ...a, role: 'AI & ML Engineer' } : a
+    a.employeeId === 'emp-arnav' ? { ...a, role: 'AI Engineer' } : a
   );
   merged.nineBoxGrid = (merged.nineBoxGrid || []).map((n) =>
-    n.employeeId === 'emp-arnav' ? { ...n, role: 'AI & ML Engineer' } : n
+    n.employeeId === 'emp-arnav' ? { ...n, role: 'AI Engineer' } : n
   );
 
   // Ensure Rahul Gugulothu (verified in Sheet1) exists in employees
