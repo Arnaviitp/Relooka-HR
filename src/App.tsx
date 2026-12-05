@@ -367,7 +367,8 @@ export default function App() {
                 {NAV_ITEMS.find((n) => n.id === activeModule)?.label}
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block truncate">
-                {db.organization.name} • {db.organization.stage}
+                {db.organization.name}
+                {db.organization.stage ? ` • ${db.organization.stage}` : ''}
                 {saving && ' • Saving...'}
               </p>
             </div>

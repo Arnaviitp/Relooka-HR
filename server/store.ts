@@ -41,6 +41,8 @@ function applyVerifiedMigrations(parsed: Partial<HrDatabase>, seed: HrDatabase):
     organization: {
       ...seed.organization,
       ...(parsed.organization || {}),
+      name: seed.organization.name,
+      stage: seed.organization.stage,
       spreadsheetId: seed.organization.spreadsheetId,
       spreadsheetUrl: seed.organization.spreadsheetUrl,
       finalLeaveApprover: seed.organization.finalLeaveApprover,

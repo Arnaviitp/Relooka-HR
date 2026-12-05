@@ -3,8 +3,8 @@ import type { HrDatabase } from '../shared/types.js';
 export function createSeedDatabase(): HrDatabase {
   return {
     organization: {
-      name: 'Relooka (formerly Closet Circle / Loopwear)',
-      stage: 'Pre-Launch Pilot (Delhi NCR Confirmed • Zero-Budget)',
+      name: 'Relooka',
+      stage: '',
       domain: 'Peer-to-Peer Occasion-Wear Fashion Rental',
       tagline: 'RELOOKA | FASHION, SHARED — BUILD COMMUNITY. SHAPE CULTURE. MAKE FASHION CIRCULAR.',
       officialEmail: 'relooka.core@gmail.com',
