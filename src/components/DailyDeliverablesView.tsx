@@ -46,7 +46,7 @@ import {
   submitDeliverableReportApi,
   uploadDeliverableEvidenceApi,
 } from '../lib/api';
-import { Badge, Card, Modal, PageHeader, ProgressBar, RelookaLogo, StatCard } from './ui';
+import { Badge, Card, Modal, PageHeader, ProgressBar, RelookaLogo } from './ui';
 import {
   ChartBuilderModal,
   DeliverablePreviewModal,
@@ -222,6 +222,69 @@ function statusTone(status: DailyDeliverableReport['status']): 'slate' | 'indigo
     default:
       return 'slate';
   }
+}
+
+function DeliverableMetricTile({
+  label,
+  value,
+  subtext,
+  icon,
+  tone = 'indigo',
+  onClick,
+}: {
+  label: string;
+  value: string | number;
+  subtext?: string;
+  icon: React.ReactNode;
+  tone?: 'indigo' | 'emerald' | 'amber' | 'rose' | 'slate';
+  onClick?: () => void;
+}) {
+  const toneMap = {
+    indigo: 'bg-indigo-50 text-indigo-600 border-indigo-100',
+    emerald: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+    amber: 'bg-amber-50 text-amber-600 border-amber-100',
+    rose: 'bg-rose-50 text-rose-600 border-rose-100',
+    slate: 'bg-slate-100 text-slate-600 border-slate-200',
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full text-left bg-white rounded-xl border border-slate-200/80 shadow-xs p-4 hover:border-indigo-300 hover:shadow-sm transition-all flex flex-col justify-between gap-2 min-w-0"
+    >
+      <div className="flex items-center justify-between gap-2 w-full">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+          {label}
+        </span>
+        <span className={`p-1.5 rounded-lg border shrink-0 ${toneMap[tone]}`}>
+          {icon}
+        </span>
+      </div>
+      <div className="min-w-0">
+        <p className="text-lg sm:text-xl font-bold text-slate-900 truncate">{value}</p>
+        {subtext && (
+          <p className="text-[11px] text-slate-500 truncate mt-0.5">{subtext}</p>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function getRoleGuidance(department: string, role: string): string {
+  const text = `${department} ${role}`.toLowerCase();
+  if (text.includes('tech') || text.includes('ai') || text.includes('qa') || text.includes('product')) {
+    return 'Technical / Product Guide: Document the system or UX bottleneck, hypothesis ("If we ship X..."), benchmark/log/test data with links, honest trade-offs, release impact, and any blocker needing lead sign-off.';
+  }
+  if (text.includes('market')) {
+    return 'Marketing Guide: Document audience/funnel challenge, campaign hypothesis, creator/conversion numbers with sources, pros/cons, projected enquiry impact, and asset/approval asks.';
+  }
+  if (text.includes('fin')) {
+    return 'Finance Guide: Document financial/compliance question, pricing or risk assumption, sourced unit-economics figures/tables, risks/limitations, runway/margin impact, and founder sign-off asks.';
+  }
+  if (text.includes('ops') || text.includes('logistics')) {
+    return 'Operations Guide: Document fulfilment/vendor SLA issue, process hypothesis, partner quotes or dry-run metrics, operational risks, customer/lender SLA impact, and escalation asks.';
+  }
+  return 'Strategy / HR Guide: Document the core business/people problem, specific hypothesis, cited research & visual evidence, honest verdict, stakeholder impacts, and clear help asks.';
 }
 
 export function DailyDeliverablesView({
@@ -824,10 +887,19 @@ export function DailyDeliverablesView({
         title="Daily Deliverables & Standardized 7-Section Research Reporting"
         subtitle="Unified Relooka daily reporting template — document problems, hypotheses, evidence & visuals, conclusions, pros/cons, impacts, and help requests."
         actions={
-          <div className="flex items-center gap-2">
-            <RelookaLogo size="sm" variant="light" />
-            {subView !== 'create' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {myDrafts.length > 0 && subView === 'create' && !editingReportId && (
               <button
+                type="button"
+                onClick={() => loadReportIntoEditor(myDrafts[0])}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-medium"
+              >
+                <Save className="w-3.5 h-3.5" /> Resume Latest Draft ({myDrafts[0].reportingDate})
+              </button>
+            )}
+            {(subView !== 'create' || editingReportId) && (
+              <button
+                type="button"
                 onClick={() => {
                   resetFormToNew();
                   setSubView('create');
@@ -841,82 +913,96 @@ export function DailyDeliverablesView({
         }
       />
 
-      {/* Employee Reporting Dashboard KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-        <StatCard
-          label="Today (IST)"
+      {/* Employee Reporting Dashboard KPIs — Clean 4x2 Grid with Zero Overlap */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <DeliverableMetricTile
+          label="Today's Status (IST)"
           value={todayReports.length > 0 ? todayReports[0].status : 'Not Submitted'}
-          subtext={todayIst}
+          subtext={`Date: ${todayIst}`}
           icon={<Calendar className="w-4 h-4" />}
           tone={todayReports.length > 0 ? 'emerald' : 'amber'}
+          onClick={() => setSubView(todayReports.length > 0 ? 'my-submissions' : 'create')}
         />
-        <StatCard
+        <DeliverableMetricTile
           label="Last Submission"
-          value={lastSubmission ? lastSubmission.reportingDate : 'None'}
-          subtext={lastSubmission?.submissionCode || 'No prior report'}
+          value={lastSubmission ? lastSubmission.reportingDate : 'None yet'}
+          subtext={lastSubmission?.submissionCode || 'Create your first entry'}
           icon={<Clock className="w-4 h-4" />}
           tone="slate"
+          onClick={() => setSubView('my-submissions')}
         />
-        <StatCard
+        <DeliverableMetricTile
           label="Total Submitted"
           value={myReports.filter((r) => r.status !== 'Draft').length}
+          subtext="All non-draft entries"
           icon={<FileCheck2 className="w-4 h-4" />}
           tone="indigo"
+          onClick={() => setSubView('my-submissions')}
         />
-        <StatCard
-          label="Drafts"
+        <DeliverableMetricTile
+          label="Draft Reports"
           value={myDrafts.length}
+          subtext="Saved in progress"
           icon={<Save className="w-4 h-4" />}
           tone="slate"
+          onClick={() => setSubView('drafts')}
         />
-        <StatCard
+        <DeliverableMetricTile
           label="Awaiting Review"
           value={mySubmitted.length}
+          subtext="Pending manager decision"
           icon={<ClipboardCheck className="w-4 h-4" />}
           tone="indigo"
+          onClick={() => setSubView('submitted')}
         />
-        <StatCard
-          label="Returned"
+        <DeliverableMetricTile
+          label="Returned for Revision"
           value={myReturned.length}
+          subtext="Requires your update"
           icon={<RotateCcw className="w-4 h-4" />}
           tone={myReturned.length > 0 ? 'rose' : 'slate'}
+          onClick={() => setSubView('returned')}
         />
-        <StatCard
-          label="Approved"
+        <DeliverableMetricTile
+          label="Approved Reports"
           value={myApproved.length}
+          subtext="Manager signed off"
           icon={<CheckCircle2 className="w-4 h-4" />}
           tone="emerald"
+          onClick={() => setSubView('approved')}
         />
-        <StatCard
-          label="Open Help Asks"
+        <DeliverableMetricTile
+          label="Open Help Requests"
           value={myOpenHelp.length}
+          subtext="Active team escalations"
           icon={<HelpCircle className="w-4 h-4" />}
           tone={myOpenHelp.length > 0 ? 'amber' : 'slate'}
+          onClick={() => setSubView('help-requests')}
         />
       </div>
 
       {/* Sub-Navigation */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="bg-white border border-slate-200/80 rounded-xl p-1.5 shadow-xs flex flex-wrap gap-1">
         {(
           [
             ['create', 'Create Daily Entry'],
             ['my-submissions', `My Submissions (${myReports.length})`],
-            ['drafts', `Draft Reports (${myDrafts.length})`],
-            ['submitted', `Submitted Reports (${mySubmitted.length})`],
-            ['returned', `Returned for Revision (${myReturned.length})`],
-            ['approved', `Approved Reports (${myApproved.length})`],
+            ['drafts', `Drafts (${myDrafts.length})`],
+            ['submitted', `Submitted (${mySubmitted.length})`],
+            ['returned', `Returned (${myReturned.length})`],
+            ['approved', `Approved (${myApproved.length})`],
             ['history', 'Submission History'],
             ['help-requests', `Help Requests (${helpRequests.filter((h) => h.status !== 'Resolved').length})`],
-            ...(isReviewer ? [['manager-review', `Manager Review Dashboard (${reports.filter((r) => r.status === 'Submitted' || r.status === 'Under Review').length})`] as const] : []),
+            ...(isReviewer ? [['manager-review', `Manager Review (${reports.filter((r) => r.status === 'Submitted' || r.status === 'Under Review').length})`] as const] : []),
           ] as ReadonlyArray<readonly [SubView, string]>
         ).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setSubView(id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               subView === id
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
             {label}
@@ -982,6 +1068,10 @@ export function DailyDeliverablesView({
             </div>
 
             <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-3 text-xs">
+              <div className="px-3 py-2 rounded-lg bg-indigo-50/70 border border-indigo-200/80 text-[11px] text-indigo-950 flex items-start gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                <span>{getRoleGuidance(currentEmp?.department || currentUser.department, currentEmp?.role || currentUser.role)}</span>
+              </div>
               {allowDateEdit && reportingDate !== todayIst && (
                 <div>
                   <label className="block font-semibold text-amber-800 mb-1">
