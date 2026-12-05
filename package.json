@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/hr-agent.test.ts"
+    "test": "tsx --test tests/hr-agent.test.ts tests/daily-deliverables.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

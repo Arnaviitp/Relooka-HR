@@ -139,6 +139,8 @@ function applyVerifiedMigrations(parsed: Partial<HrDatabase>, seed: HrDatabase):
     merged.nineBoxGrid = seed.nineBoxGrid;
   }
   if (!Array.isArray(merged.sheetsSyncLogs)) merged.sheetsSyncLogs = [];
+  if (!Array.isArray(merged.dailyDeliverables)) merged.dailyDeliverables = [];
+  if (!Array.isArray(merged.deliverableHelpRequests)) merged.deliverableHelpRequests = [];
   if (!Array.isArray(merged.agentActivityLogs)) merged.agentActivityLogs = seed.agentActivityLogs;
 
   // Refresh integration descriptions from seed while keeping lastChecked/status if connected

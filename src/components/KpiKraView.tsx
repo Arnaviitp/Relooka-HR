@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Plus, ShieldCheck, Sparkles, Target } from 'lucide-react';
-import type { Employee, KpiKraItem } from '../../shared/types';
+import type { DailyDeliverableReport, Employee, KpiKraItem } from '../../shared/types';
 import { Badge, Card, Modal, PageHeader, ProgressBar } from './ui';
 import { recommendKpiApi } from '../lib/api';
 
 export function KpiKraView({
   kpis,
   employees,
+  dailyDeliverables = [],
   onSave,
 }: {
   kpis: KpiKraItem[];
   employees: Employee[];
+  dailyDeliverables?: DailyDeliverableReport[];
   onSave: (updated: KpiKraItem[]) => void;
 }) {
   const [filterEmp, setFilterEmp] = useState('ALL');
@@ -179,6 +181,16 @@ export function KpiKraView({
                 <p className="text-xs font-semibold text-slate-800 mt-0.5">
                   KPI: {k.kpiMetric}
                 </p>
+                {(() => {
+                  const linkedCount = dailyDeliverables.filter(
+                    (r) => r.status !== 'Draft' && (r.linkedKpiId === k.id || (r.employeeId === k.employeeId && r.linkedKraTitle === k.kraTitle))
+                  ).length;
+                  return linkedCount > 0 ? (
+                    <p className="text-[11px] text-indigo-700 mt-1 font-medium">
+                      Linked Daily Deliverable Evidence: {linkedCount} report(s)
+                    </p>
+                  ) : null;
+                })()}
               </div>
 
               <div className="space-y-1.5">

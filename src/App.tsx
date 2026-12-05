@@ -26,6 +26,7 @@ import {
   CalendarOff,
   UserCircle,
   Power,
+  ClipboardList,
 } from 'lucide-react';
 import type { AuthUser, HrDatabase, ModuleId, UserRole } from '../shared/types';
 import {
@@ -39,6 +40,7 @@ import {
 import { RelookaLogo } from './components/ui';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
+import { DailyDeliverablesView } from './components/DailyDeliverablesView';
 import { LeaveManagementView } from './components/LeaveManagementView';
 import { EmployeeProfileView } from './components/EmployeeProfileView';
 import { DepartmentsView } from './components/DepartmentsView';
@@ -66,6 +68,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'overview', label: 'Executive Overview', group: 'Core', icon: LayoutDashboard },
+  { id: 'daily-deliverables', label: 'Daily Deliverables', group: 'Core', icon: ClipboardList },
   { id: 'leave-management', label: 'Leave Management', group: 'Core', icon: CalendarOff },
   { id: 'employee-profile', label: 'Employee Profiles', group: 'Core', icon: UserCircle },
   { id: 'departments', label: 'Departments & Roles', group: 'Core', icon: Building2 },
@@ -216,6 +219,8 @@ export default function App() {
 
   const getBadgeCount = (id: ModuleId): number | undefined => {
     switch (id) {
+      case 'daily-deliverables':
+        return (db.dailyDeliverables || []).length || undefined;
       case 'leave-management':
         return db.leaveRequests.filter((l) => l.status === 'Pending Approval').length || db.leaveRequests.length || undefined;
       case 'employee-profile':
@@ -397,6 +402,13 @@ export default function App() {
           {activeModule === 'overview' && (
             <OverviewView db={db} onNavigate={setActiveModule} onOpenAgent={() => setAgentOpen(true)} />
           )}
+          {activeModule === 'daily-deliverables' && (
+            <DailyDeliverablesView
+              db={db}
+              currentUser={currentUser}
+              onDbSync={(patch) => setDb({ ...db, ...patch })}
+            />
+          )}
           {activeModule === 'leave-management' && (
             <LeaveManagementView
               db={db}
@@ -463,6 +475,7 @@ export default function App() {
             <KpiKraView
               kpis={db.kpis}
               employees={db.employees}
+              dailyDeliverables={db.dailyDeliverables}
               onSave={(d) => updateSection('kpis', d)}
             />
           )}
@@ -496,6 +509,8 @@ export default function App() {
               appraisals={db.appraisals}
               employees={db.employees}
               tasks={db.dailyTasks}
+              dailyDeliverables={db.dailyDeliverables}
+              deliverableHelpRequests={db.deliverableHelpRequests}
               weeklyDeliverables={db.weeklyDeliverables}
               monthlyAppraisals={db.monthlyAppraisals}
               nineBoxGrid={db.nineBoxGrid}

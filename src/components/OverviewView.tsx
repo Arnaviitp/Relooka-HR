@@ -266,6 +266,21 @@ export function OverviewView({
             </button>
           </div>
           <div className="space-y-2.5 text-xs">
+            <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-950 flex items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold">Daily Deliverables (7-Section Template)</p>
+                <p className="text-[11px] text-indigo-700 mt-0.5">
+                  {(db.dailyDeliverables || []).filter((r) => r.status !== 'Draft').length} submitted reports •{' '}
+                  {(db.deliverableHelpRequests || []).filter((h) => h.status !== 'Resolved').length} open help requests
+                </p>
+              </div>
+              <button
+                onClick={() => onNavigate('daily-deliverables')}
+                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium shrink-0"
+              >
+                Open
+              </button>
+            </div>
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-rose-900">
               <p className="font-semibold">High Workload: Joel Nangsianlian Langel</p>
               <p className="text-[11px] text-rose-700 mt-0.5">

@@ -447,6 +447,47 @@ export async function runHrAgent(
     };
   }
 
+  // 9b. Query: Daily Deliverables & Help Requests
+  if (
+    q.includes('deliverable') ||
+    q.includes('daily report') ||
+    q.includes('daily entry') ||
+    q.includes('help request') ||
+    q.includes('research entry')
+  ) {
+    const allReports = db.dailyDeliverables || [];
+    const visibleReports = isPrivileged(user)
+      ? allReports
+      : allReports.filter((r) => r.employeeId === user?.employeeId);
+    const submitted = visibleReports.filter((r) => r.status === 'Submitted' || r.status === 'Under Review');
+    const returned = visibleReports.filter(
+      (r) => r.status === 'Returned for Revision' || r.status === 'Additional Info Requested'
+    );
+    const approved = visibleReports.filter((r) => r.status === 'Approved');
+    const openHelp = (db.deliverableHelpRequests || []).filter(
+      (h) =>
+        h.status !== 'Resolved' &&
+        (isPrivileged(user) || h.requesterId === user?.employeeId || h.recipientId === user?.employeeId)
+    );
+    actions.push({ label: 'Open Daily Deliverables', module: 'daily-deliverables' });
+    return {
+      reply: [
+        `### Daily Deliverables & Help Requests (${visibleReports.length} Visible Reports)`,
+        `- **Awaiting Manager Review:** ${submitted.length} (${submitted.map((r) => `${r.employeeName}: ${r.submissionCode}`).join(', ') || 'None'})`,
+        `- **Returned / Info Requested:** ${returned.length} (${returned.map((r) => `${r.employeeName}: ${r.submissionCode}`).join(', ') || 'None'})`,
+        `- **Approved:** ${approved.length}`,
+        `- **Outstanding Help Requests (${openHelp.length}):** ${
+          openHelp
+            .map((h) => `**${h.requesterName}** → **${h.recipientName}** (Due ${h.requiredDeadline || 'ASAP'}): ${h.assistanceRequired}`)
+            .join('; ') || 'None'
+        }`,
+      ].join('\n'),
+      actions,
+      suggestedPrompts: ['Show leave status', 'Summarize KPI & KRA health', 'Check overdue work & pending tasks'],
+      mutated: false,
+    };
+  }
+
   // 10. Query: KPI & KRA
   if (q.includes('kpi') || q.includes('kra') || q.includes('target') || q.includes('metric')) {
     actions.push({ label: 'Open KPI & KRA Tracker', module: 'kpi-kra' });

@@ -28,12 +28,32 @@ import {
   pollGmailForLeaveRequests,
   scanDriveFolderAndExtract,
   syncLiveGoogleSheets,
+  uploadDailyDeliverableToDrive,
   verifyWorkSubmission,
 } from './googleWorkspace.js';
+import {
+  applyReportDecision,
+  buildDriveFolderPath,
+  canReviewDeliverableReport,
+  canViewDeliverableReport,
+  createVersionSnapshot,
+  generateSubmissionCode,
+  getTodayKolkataDate,
+  getUploadedEvidenceFileMeta,
+  normalizeSections,
+  resolveEmployeeForDeliverable,
+  reviewDailyDeliverableWithAI,
+  saveUploadedEvidenceFile,
+  upsertHelpRequestFromReport,
+  validateSectionsForSubmission,
+} from './dailyDeliverablesService.js';
 import type {
   AuditLogEntry,
   AuthUser,
+  DailyDeliverableReport,
   DailyTask,
+  DeliverableReviewDecision,
+  DeliverableSections,
   Employee,
   HrDatabase,
   KpiKraItem,
@@ -168,7 +188,7 @@ const ALLOWED_SECTIONS: Array<keyof HrDatabase> = [
 export function createApp() {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'relooka-hr-agent', timestamp: new Date().toISOString() });
@@ -267,6 +287,12 @@ export function createApp() {
         emailLogs: db.emailLogs.filter(
           (l) => l.recipient.toLowerCase() === user.email.toLowerCase()
         ),
+        dailyDeliverables: (db.dailyDeliverables || []).filter((r) =>
+          canViewDeliverableReport(user, r, db)
+        ),
+        deliverableHelpRequests: (db.deliverableHelpRequests || []).filter(
+          (h) => h.requesterId === user.employeeId || h.recipientId === user.employeeId
+        ),
       };
       res.json(sanitized);
       return;
@@ -312,6 +338,628 @@ export function createApp() {
     appendAudit(db, user.name, user.role, 'SECTION_UPDATE', String(section), `Updated ${String(section)}`);
     saveDatabase(db);
     res.json({ ok: true, section, data: db[section], auditLogs: db.auditLogs });
+  });
+
+  // =========================================================================
+  // DAILY DELIVERABLES & 7-SECTION EMPLOYEE RESEARCH REPORTING MODULE
+  // =========================================================================
+  app.get('/api/deliverables', requireAuth, (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const db = loadDatabase();
+    const reports = (db.dailyDeliverables || []).filter((r) =>
+      canViewDeliverableReport(user, r, db)
+    );
+    const helpRequests = (db.deliverableHelpRequests || []).filter((h) => {
+      if (user.role === 'Admin' || user.role === 'HR') return true;
+      if (user.role === 'Manager') {
+        const rep = (db.dailyDeliverables || []).find((r) => r.id === h.reportId);
+        return (
+          h.requesterId === user.employeeId ||
+          h.recipientId === user.employeeId ||
+          h.requesterDepartment === user.department ||
+          rep?.reportingManager.toLowerCase() === user.name.toLowerCase()
+        );
+      }
+      return h.requesterId === user.employeeId || h.recipientId === user.employeeId;
+    });
+    res.json({
+      reports,
+      helpRequests,
+      todayKolkata: getTodayKolkataDate(),
+    });
+  });
+
+  app.get('/api/deliverables/files/:fileId', requireAuth, (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const fileId = String(req.params.fileId);
+    const meta = getUploadedEvidenceFileMeta(fileId);
+    if (!meta) {
+      res.status(404).json({ error: 'Evidence file not found.' });
+      return;
+    }
+    const db = loadDatabase();
+    const relatedReport = (db.dailyDeliverables || []).find((r) =>
+      r.sections.section03DataAndSources.visuals.some((v) => v.localUrl?.endsWith(`/${fileId}`))
+    );
+    const allowed =
+      user.role === 'Admin' ||
+      user.role === 'HR' ||
+      meta.employeeId === user.employeeId ||
+      (relatedReport ? canViewDeliverableReport(user, relatedReport, db) : false);
+    if (!allowed) {
+      res.status(403).json({ error: 'Unauthorized to access this evidence file.' });
+      return;
+    }
+    res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${meta.fileName.replace(/"/g, '')}"`);
+    res.sendFile(meta.localPath);
+  });
+
+  app.get('/api/deliverables/:id', requireAuth, (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const db = loadDatabase();
+    const report = (db.dailyDeliverables || []).find((r) => r.id === req.params.id);
+    if (!report) {
+      res.status(404).json({ error: 'Daily deliverable report not found.' });
+      return;
+    }
+    if (!canViewDeliverableReport(user, report, db)) {
+      res.status(403).json({ error: 'Unauthorized: You do not have permission to view this confidential report.' });
+      return;
+    }
+    res.json({ report });
+  });
+
+  app.post('/api/deliverables/upload', requireAuth, (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const { fileName, mimeType, base64Data } = req.body as {
+      fileName?: string;
+      mimeType?: string;
+      base64Data?: string;
+    };
+    if (!fileName || !base64Data) {
+      res.status(400).json({ error: 'fileName and base64Data are required.' });
+      return;
+    }
+    try {
+      const meta = saveUploadedEvidenceFile({
+        fileName,
+        mimeType: mimeType || 'application/octet-stream',
+        base64Data,
+        employeeId: user.employeeId || user.id,
+      });
+      res.json({
+        fileId: meta.fileId,
+        fileName: meta.fileName,
+        mimeType: meta.mimeType,
+        fileSize: meta.fileSize,
+        localUrl: meta.localUrl,
+        uploadedAt: meta.uploadedAt,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'File upload rejected.' });
+    }
+  });
+
+  app.post('/api/deliverables/draft', requireAuth, (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const body = req.body as {
+      id?: string;
+      employeeId?: string;
+      reportingDate?: string;
+      reportingDateOverrideReason?: string;
+      workAssociationType?: DailyDeliverableReport['workAssociationType'];
+      linkedTaskId?: string;
+      linkedTaskTitle?: string;
+      linkedKpiId?: string;
+      linkedKpiTitle?: string;
+      linkedKraTitle?: string;
+      projectName?: string;
+      unplannedExplanation?: string;
+      sections?: Partial<DeliverableSections>;
+    };
+    const db = loadDatabase();
+    if (!Array.isArray(db.dailyDeliverables)) db.dailyDeliverables = [];
+
+    try {
+      const emp = resolveEmployeeForDeliverable(db, user, body.employeeId);
+      const todayIst = getTodayKolkataDate();
+      const requestedDate = body.reportingDate?.trim() || todayIst;
+      if (requestedDate !== todayIst && user.role !== 'Admin' && user.role !== 'HR' && !body.reportingDateOverrideReason?.trim()) {
+        res.status(400).json({
+          error: 'Changing the Asia/Kolkata reporting date requires a correction reason or HR/Admin authorization.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const existing = body.id
+        ? db.dailyDeliverables.find((r) => r.id === body.id)
+        : undefined;
+
+      if (existing) {
+        if (existing.employeeId !== emp.id && user.role !== 'Admin' && user.role !== 'HR') {
+          res.status(403).json({ error: 'Unauthorized to edit another employee’s report.' });
+          return;
+        }
+        if (existing.status !== 'Draft' && existing.status !== 'Returned for Revision' && existing.status !== 'Additional Info Requested') {
+          res.status(400).json({
+            error: 'Submitted or Approved reports cannot be overwritten as drafts. Use Submit Revision to create a new tracked version.',
+          });
+          return;
+        }
+        existing.reportingDate = requestedDate;
+        existing.reportingDateOverrideReason = body.reportingDateOverrideReason;
+        existing.workAssociationType = body.workAssociationType || existing.workAssociationType;
+        existing.linkedTaskId = body.linkedTaskId;
+        existing.linkedTaskTitle = body.linkedTaskTitle;
+        existing.linkedKpiId = body.linkedKpiId;
+        existing.linkedKpiTitle = body.linkedKpiTitle;
+        existing.linkedKraTitle = body.linkedKraTitle;
+        existing.projectName = body.projectName;
+        existing.unplannedExplanation = body.unplannedExplanation;
+        existing.sections = normalizeSections(body.sections);
+        existing.updatedAt = now;
+        saveDatabase(db);
+        res.json({ report: existing, dailyDeliverables: db.dailyDeliverables.filter((r) => canViewDeliverableReport(user, r, db)) });
+        return;
+      }
+
+      const created: DailyDeliverableReport = {
+        id: `ddr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        submissionCode: generateSubmissionCode(db, emp, requestedDate),
+        employeeId: emp.id,
+        employeeCode: emp.employeeCode,
+        employeeName: emp.name,
+        department: emp.department,
+        designation: emp.role,
+        reportingManager: emp.manager,
+        reportingDate: requestedDate,
+        reportingDateOverrideReason: body.reportingDateOverrideReason,
+        workAssociationType: body.workAssociationType || 'Assigned Task',
+        linkedTaskId: body.linkedTaskId,
+        linkedTaskTitle: body.linkedTaskTitle,
+        linkedKpiId: body.linkedKpiId,
+        linkedKpiTitle: body.linkedKpiTitle,
+        linkedKraTitle: body.linkedKraTitle,
+        projectName: body.projectName,
+        unplannedExplanation: body.unplannedExplanation,
+        status: 'Draft',
+        currentVersion: 0,
+        sections: normalizeSections(body.sections),
+        versions: [],
+        reviewHistory: [],
+        driveReference: {
+          folderPath: buildDriveFolderPath(requestedDate, emp.name),
+          rootFolderId: '1o-OsgbFI9evmj7qJ28LrbG7b7stb-y-M',
+          attachmentDriveFiles: [],
+          syncStatus: 'Pending Sync (Local Stored)',
+        },
+        sheetsSync: {
+          synced: false,
+          tabName: 'Daily Deliverables',
+          employeeTabName: emp.name.slice(0, 30),
+          rowKey: '',
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      created.sheetsSync.rowKey = created.submissionCode;
+      db.dailyDeliverables = [created, ...db.dailyDeliverables];
+      appendAudit(db, user.name, user.role, 'DELIVERABLE_DRAFT_SAVED', created.submissionCode, `Saved draft for ${requestedDate}`);
+      saveDatabase(db);
+      res.json({
+        report: created,
+        dailyDeliverables: db.dailyDeliverables.filter((r) => canViewDeliverableReport(user, r, db)),
+      });
+    } catch (err) {
+      res.status(403).json({ error: err instanceof Error ? err.message : 'Draft save failed.' });
+    }
+  });
+
+  app.post('/api/deliverables/submit', requireAuth, async (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const body = req.body as {
+      id?: string;
+      employeeId?: string;
+      reportingDate?: string;
+      reportingDateOverrideReason?: string;
+      workAssociationType?: DailyDeliverableReport['workAssociationType'];
+      linkedTaskId?: string;
+      linkedTaskTitle?: string;
+      linkedKpiId?: string;
+      linkedKpiTitle?: string;
+      linkedKraTitle?: string;
+      projectName?: string;
+      unplannedExplanation?: string;
+      sections?: Partial<DeliverableSections>;
+      changeSummary?: string;
+      apiKey?: string;
+      simulateGoogleFailure?: boolean;
+    };
+    const db = loadDatabase();
+    if (!Array.isArray(db.dailyDeliverables)) db.dailyDeliverables = [];
+    if (!Array.isArray(db.deliverableHelpRequests)) db.deliverableHelpRequests = [];
+
+    try {
+      const emp = resolveEmployeeForDeliverable(db, user, body.employeeId);
+      const todayIst = getTodayKolkataDate();
+      const requestedDate = body.reportingDate?.trim() || todayIst;
+      if (requestedDate !== todayIst && user.role !== 'Admin' && user.role !== 'HR' && !body.reportingDateOverrideReason?.trim()) {
+        res.status(400).json({
+          error: 'Changing the Asia/Kolkata reporting date requires a correction reason or HR/Admin authorization.',
+        });
+        return;
+      }
+
+      const workType = body.workAssociationType || 'Assigned Task';
+      if (workType === 'Unplanned Initiative / Additional Work' && !body.unplannedExplanation?.trim()) {
+        res.status(400).json({
+          error: 'An explanation is required when selecting "Unplanned Initiative / Additional Work".',
+        });
+        return;
+      }
+
+      const sections = normalizeSections(body.sections);
+      const validationErrors = validateSectionsForSubmission(sections);
+      if (validationErrors.length > 0) {
+        res.status(400).json({
+          error: validationErrors[0],
+          validationErrors,
+        });
+        return;
+      }
+
+      const existing = body.id ? db.dailyDeliverables.find((r) => r.id === body.id) : undefined;
+      if (existing && existing.employeeId !== emp.id && user.role !== 'Admin' && user.role !== 'HR') {
+        res.status(403).json({ error: 'Unauthorized to submit another employee’s report.' });
+        return;
+      }
+
+      // Duplicate submission guard (same employee + same date + identical problem statement across separate submissions)
+      const problemFingerprint = sections.section01Problem.plainText.trim().toLowerCase();
+      if (problemFingerprint.length >= 15) {
+        const duplicate = db.dailyDeliverables.find(
+          (r) =>
+            r.id !== existing?.id &&
+            r.employeeId === emp.id &&
+            r.reportingDate === requestedDate &&
+            r.status !== 'Draft' &&
+            r.sections.section01Problem.plainText.trim().toLowerCase() === problemFingerprint
+        );
+        if (duplicate) {
+          res.status(409).json({
+            error: `Duplicate submission blocked: ${duplicate.submissionCode} already covers this problem statement for ${requestedDate}. Edit or revise the existing report instead.`,
+          });
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
+      let report: DailyDeliverableReport;
+      const isRevision = Boolean(existing && existing.currentVersion >= 1);
+
+      if (existing) {
+        existing.reportingDate = requestedDate;
+        existing.reportingDateOverrideReason = body.reportingDateOverrideReason;
+        existing.workAssociationType = workType;
+        existing.linkedTaskId = body.linkedTaskId;
+        existing.linkedTaskTitle = body.linkedTaskTitle;
+        existing.linkedKpiId = body.linkedKpiId;
+        existing.linkedKpiTitle = body.linkedKpiTitle;
+        existing.linkedKraTitle = body.linkedKraTitle;
+        existing.projectName = body.projectName;
+        existing.unplannedExplanation = body.unplannedExplanation;
+        existing.sections = sections;
+        existing.currentVersion = (existing.currentVersion || 0) + 1;
+        existing.status = 'Submitted';
+        existing.submittedAt = existing.submittedAt || now;
+        existing.updatedAt = now;
+        report = existing;
+      } else {
+        const code = generateSubmissionCode(db, emp, requestedDate);
+        report = {
+          id: `ddr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          submissionCode: code,
+          employeeId: emp.id,
+          employeeCode: emp.employeeCode,
+          employeeName: emp.name,
+          department: emp.department,
+          designation: emp.role,
+          reportingManager: emp.manager,
+          reportingDate: requestedDate,
+          reportingDateOverrideReason: body.reportingDateOverrideReason,
+          workAssociationType: workType,
+          linkedTaskId: body.linkedTaskId,
+          linkedTaskTitle: body.linkedTaskTitle,
+          linkedKpiId: body.linkedKpiId,
+          linkedKpiTitle: body.linkedKpiTitle,
+          linkedKraTitle: body.linkedKraTitle,
+          projectName: body.projectName,
+          unplannedExplanation: body.unplannedExplanation,
+          status: 'Submitted',
+          currentVersion: 1,
+          sections,
+          versions: [],
+          reviewHistory: [],
+          driveReference: {
+            folderPath: buildDriveFolderPath(requestedDate, emp.name),
+            rootFolderId: '1o-OsgbFI9evmj7qJ28LrbG7b7stb-y-M',
+            attachmentDriveFiles: [],
+            syncStatus: 'Pending Sync (Local Stored)',
+          },
+          sheetsSync: {
+            synced: false,
+            tabName: 'Daily Deliverables',
+            employeeTabName: emp.name.slice(0, 30),
+            rowKey: code,
+          },
+          createdAt: now,
+          updatedAt: now,
+          submittedAt: now,
+        };
+        db.dailyDeliverables = [report, ...db.dailyDeliverables];
+      }
+
+      // 1. Run AI Review (strictly advisory, never auto-approves)
+      report.aiReview = await reviewDailyDeliverableWithAI(report, db, body.apiKey);
+
+      // 2. Append version snapshot & review history entry (preserving all historical versions)
+      const snapshot = createVersionSnapshot(
+        report,
+        user.name,
+        body.changeSummary?.trim() || (isRevision ? `Submitted revision v${report.currentVersion}` : 'Initial submission v1')
+      );
+      report.versions = [...(report.versions || []), snapshot];
+      const submitDecision: DeliverableReviewDecision = {
+        id: `drd-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        versionNumber: report.currentVersion,
+        action: isRevision ? 'Resubmitted' : 'Submitted',
+        reviewerId: user.employeeId || user.id,
+        reviewerName: user.name,
+        reviewerRole: user.role,
+        comment: snapshot.changeSummary,
+        timestamp: now,
+      };
+      report.reviewHistory = [submitDecision, ...(report.reviewHistory || [])];
+
+      // 3. Route immediate help request if needed
+      const helpReq = upsertHelpRequestFromReport(db, report);
+
+      // 4. Persist transactional DB before external Google syncs
+      saveDatabase(db);
+
+      // 5. Google Drive & Google Sheets Sync (resilient to API outage)
+      let syncWarning: string | undefined;
+      if (body.simulateGoogleFailure) {
+        report.driveReference.syncStatus = 'Failed (Retry Queued)';
+        report.driveReference.syncError = 'Simulated Google API outage (stored safely in REMS DB).';
+        report.sheetsSync = {
+          synced: false,
+          tabName: 'Daily Deliverables',
+          employeeTabName: emp.name.slice(0, 30),
+          rowKey: report.submissionCode,
+          error: 'Simulated Google Sheets API outage; queued for retry.',
+        };
+        syncWarning = 'Report saved in REMS DB; Google Drive/Sheets sync failed and is queued for retry.';
+      } else {
+        await uploadDailyDeliverableToDrive(db, report);
+        const sheetRecord = await syncLiveGoogleSheets(db, user.name, [
+          'Daily Deliverables',
+          emp.name.slice(0, 30),
+        ]);
+        report.sheetsSync = {
+          synced: sheetRecord.status === 'Synced',
+          lastSyncedAt: sheetRecord.status === 'Synced' ? new Date().toISOString() : undefined,
+          tabName: 'Daily Deliverables',
+          employeeTabName: emp.name.slice(0, 30),
+          rowKey: report.submissionCode,
+          error: sheetRecord.error,
+        };
+        if (report.driveReference.syncStatus !== 'Synced' || !report.sheetsSync.synced) {
+          syncWarning =
+            'Report saved in REMS database. Google Drive/Sheets live sync is queued for retry until Google Workspace OAuth is signed in.';
+        }
+      }
+
+      // 6. Notify Manager / Balaji & Help Request Recipient
+      const managerEmp = db.employees.find(
+        (e) => e.name.toLowerCase() === emp.manager.toLowerCase()
+      );
+      const notifyTarget = managerEmp?.email || BALAJI_APPROVER.email;
+      await dispatchEmailWithGate(db, {
+        to: notifyTarget,
+        type: 'Deliverable Review',
+        subject: `[Relooka Daily Deliverable ${isRevision ? 'Revised' : 'Submitted'}] ${emp.name} (${report.submissionCode} v${report.currentVersion})`,
+        markdownBody: `### Daily Deliverable Ready for Manager Review\n- **Employee:** ${emp.name} (${emp.role}, ${emp.department})\n- **Reporting Date:** ${report.reportingDate} (IST)\n- **Submission ID:** ${report.submissionCode} (v${report.currentVersion})\n- **AI Completeness Score:** ${report.aiReview.completenessScore}% (Human approval required)\n- **Verdict (Section 05):** ${report.sections.section05Arguments.verdict || 'N/A'}\n- **Help Requested:** ${helpReq ? `${helpReq.assistanceRequired} (From ${helpReq.recipientName})` : 'None'}`,
+        dedupeKey: `ddr-mgr-${report.id}-v${report.currentVersion}`,
+      });
+
+      if (helpReq && helpReq.recipientEmail && helpReq.recipientEmail.includes('@')) {
+        await dispatchEmailWithGate(db, {
+          to: helpReq.recipientEmail,
+          type: 'Help Request',
+          subject: `[Relooka Immediate Help Needed] From ${emp.name} (${report.submissionCode})`,
+          markdownBody: `Hi ${helpReq.recipientName},\n\n**${emp.name}** requested immediate assistance in Daily Deliverable **${report.submissionCode}**:\n- **Ask:** ${helpReq.assistanceRequired}\n- **Why Needed:** ${helpReq.whyNeeded || 'See report'}\n- **Already Tried:** ${helpReq.alreadyTried || 'See report'}\n- **Deadline:** ${helpReq.requiredDeadline || 'ASAP'}\n- **Consequence if delayed:** ${helpReq.consequence || 'Pilot schedule impact'}`,
+          dedupeKey: `ddr-help-${helpReq.id}-v${report.currentVersion}`,
+        });
+      }
+
+      appendAudit(
+        db,
+        user.name,
+        user.role,
+        isRevision ? 'DELIVERABLE_RESUBMITTED' : 'DELIVERABLE_SUBMITTED',
+        report.submissionCode,
+        `Submitted v${report.currentVersion} for ${report.reportingDate}; AI score ${report.aiReview.completenessScore}% (autoApproved=false).`
+      );
+      saveDatabase(db);
+
+      res.json({
+        report,
+        helpRequest: helpReq,
+        syncWarning,
+        dailyDeliverables: db.dailyDeliverables.filter((r) => canViewDeliverableReport(user, r, db)),
+        deliverableHelpRequests: db.deliverableHelpRequests,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to submit deliverable.' });
+    }
+  });
+
+  app.post('/api/deliverables/:id/review', requireAuth, async (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const { action, comment } = req.body as {
+      action: DeliverableReviewDecision['action'];
+      comment?: string;
+    };
+    const db = loadDatabase();
+    const report = (db.dailyDeliverables || []).find((r) => r.id === req.params.id);
+    if (!report) {
+      res.status(404).json({ error: 'Daily deliverable report not found.' });
+      return;
+    }
+
+    const perm = canReviewDeliverableReport(user, report);
+    if (!perm.allowed) {
+      res.status(403).json({ error: perm.reason });
+      return;
+    }
+
+    try {
+      applyReportDecision({
+        report,
+        action,
+        comment: comment || '',
+        reviewer: user,
+      });
+
+      const emp = db.employees.find((e) => e.id === report.employeeId);
+      if (emp?.email) {
+        await dispatchEmailWithGate(db, {
+          to: emp.email,
+          type: 'Deliverable Review',
+          subject: `[Relooka Deliverable ${report.status}] ${report.submissionCode} (${report.reportingDate})`,
+          markdownBody: `Hi ${report.employeeName},\n\nYour Daily Deliverable **${report.submissionCode}** (v${report.currentVersion}) has been marked **${report.status}** by **${user.name} (${user.role})**.\n- **Reviewer Comments:** ${comment?.trim() || 'None'}`,
+          dedupeKey: `ddr-dec-${report.id}-${report.status}-${report.reviewHistory.length}`,
+        });
+      }
+
+      // Sync updated status to Sheets without duplicating row
+      const sheetRecord = await syncLiveGoogleSheets(db, user.name, [
+        'Daily Deliverables',
+        report.employeeName.slice(0, 30),
+      ]);
+      report.sheetsSync = {
+        ...report.sheetsSync,
+        synced: sheetRecord.status === 'Synced',
+        lastSyncedAt: sheetRecord.status === 'Synced' ? new Date().toISOString() : report.sheetsSync.lastSyncedAt,
+        error: sheetRecord.error,
+      };
+
+      appendAudit(
+        db,
+        user.name,
+        user.role,
+        `DELIVERABLE_${action.toUpperCase().replace(/\s+/g, '_')}`,
+        report.submissionCode,
+        `${user.name} marked v${report.currentVersion} as ${report.status}: ${comment || ''}`
+      );
+      saveDatabase(db);
+
+      res.json({
+        report,
+        dailyDeliverables: db.dailyDeliverables.filter((r) => canViewDeliverableReport(user, r, db)),
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Review action failed.' });
+    }
+  });
+
+  app.post('/api/deliverables/help-requests/:helpId/action', requireAuth, async (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const { action, escalatedTo, note } = req.body as {
+      action: 'Acknowledged' | 'Escalated' | 'Resolved';
+      escalatedTo?: string;
+      note?: string;
+    };
+    const db = loadDatabase();
+    const helpReq = (db.deliverableHelpRequests || []).find((h) => h.id === req.params.helpId);
+    if (!helpReq) {
+      res.status(404).json({ error: 'Help request not found.' });
+      return;
+    }
+
+    const isPrivilegedUser = user.role === 'Admin' || user.role === 'HR' || user.role === 'Manager';
+    const isParty = user.employeeId === helpReq.requesterId || user.employeeId === helpReq.recipientId;
+    if (!isPrivilegedUser && !isParty) {
+      res.status(403).json({ error: 'Unauthorized to update this help request.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    helpReq.status = action;
+    if (action === 'Escalated') {
+      helpReq.escalatedTo = escalatedTo || 'Balaji & Debojyoti Roy';
+      helpReq.escalatedAt = now;
+      const report = (db.dailyDeliverables || []).find((r) => r.id === helpReq.reportId);
+      if (report) {
+        report.reviewHistory = [
+          {
+            id: `drd-${Date.now()}`,
+            versionNumber: report.currentVersion,
+            action: 'Help Escalated',
+            reviewerId: user.employeeId || user.id,
+            reviewerName: user.name,
+            reviewerRole: user.role,
+            comment: `Escalated help request to ${helpReq.escalatedTo}: ${note || helpReq.assistanceRequired}`,
+            timestamp: now,
+          },
+          ...(report.reviewHistory || []),
+        ];
+      }
+      await dispatchEmailWithGate(db, {
+        to: BALAJI_APPROVER.email,
+        type: 'Help Request',
+        subject: `[Relooka Help Escalation] ${helpReq.submissionCode} (${helpReq.requesterName})`,
+        markdownBody: `Help request **${helpReq.submissionCode}** has been escalated to **${helpReq.escalatedTo}** by **${user.name}**.\n- **Original Recipient:** ${helpReq.recipientName}\n- **Ask:** ${helpReq.assistanceRequired}\n- **Note:** ${note || 'Requires immediate resolution'}`,
+        dedupeKey: `ddr-esc-${helpReq.id}-${now.slice(0, 16)}`,
+      });
+    } else if (action === 'Resolved') {
+      helpReq.resolvedAt = now;
+      helpReq.resolutionNote = note || `Resolved by ${user.name}`;
+    }
+
+    appendAudit(db, user.name, user.role, `HELP_REQUEST_${action.toUpperCase()}`, helpReq.submissionCode, note || action);
+    saveDatabase(db);
+    res.json({ helpRequest: helpReq, deliverableHelpRequests: db.deliverableHelpRequests });
+  });
+
+  app.post('/api/deliverables/:id/retry-sync', requireAuth, async (req, res) => {
+    const user = (req as express.Request & { authUser: AuthUser }).authUser;
+    const db = loadDatabase();
+    const report = (db.dailyDeliverables || []).find((r) => r.id === req.params.id);
+    if (!report) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    if (!canViewDeliverableReport(user, report, db)) {
+      res.status(403).json({ error: 'Unauthorized.' });
+      return;
+    }
+    await uploadDailyDeliverableToDrive(db, report);
+    const sheetRecord = await syncLiveGoogleSheets(db, user.name, [
+      'Daily Deliverables',
+      report.employeeName.slice(0, 30),
+    ]);
+    report.sheetsSync = {
+      ...report.sheetsSync,
+      synced: sheetRecord.status === 'Synced',
+      lastSyncedAt: sheetRecord.status === 'Synced' ? new Date().toISOString() : report.sheetsSync.lastSyncedAt,
+      error: sheetRecord.error,
+    };
+    saveDatabase(db);
+    res.json({ report, sheetRecord });
   });
 
   // =========================================================================
@@ -726,6 +1374,7 @@ export function createApp() {
     const slugMap: Record<string, string> = {
       master: 'Master Employee Tracker',
       'daily-log': 'Daily Work Log',
+      'daily-deliverables': 'Daily Deliverables',
       'leave-register': 'Leave Register',
       performance: 'Performance Records',
     };
@@ -904,9 +1553,11 @@ export function createApp() {
 
   app.post('/api/notifications/send', requireRoles('Admin', 'HR'), async (req, res) => {
     const user = (req as express.Request & { authUser: AuthUser }).authUser;
-    const { type } = req.body as { type: 'Test Email' | 'Daily Assignment' | 'Management Summary' };
+    const { type } = req.body as {
+      type: 'Test Email' | 'Daily Assignment' | 'Daily Deliverables Reminder' | 'Management Summary';
+    };
     const db = loadDatabase();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getTodayKolkataDate();
 
     if (type === 'Test Email') {
       await dispatchEmailWithGate(db, {
@@ -924,6 +1575,19 @@ export function createApp() {
         markdownBody: buildBalajiManagementSummary(db),
         dedupeKey: `mgmt-${today}-${BALAJI_APPROVER.email}`,
       });
+    } else if (type === 'Daily Deliverables Reminder') {
+      const validEmployees = db.employees.filter(
+        (e) => e.emailVerified !== false && e.email.includes('@') && e.status !== 'Offboarded' && e.status !== 'Discontinued'
+      );
+      for (const emp of validEmployees) {
+        await dispatchEmailWithGate(db, {
+          to: emp.email,
+          type: 'Daily Deliverables Reminder',
+          subject: `[Relooka Daily Deliverables Reminder] ${today} IST — Submit 7-Section Report`,
+          markdownBody: buildEmployeeDailyNotification(db, emp.id),
+          dedupeKey: `ddr-reminder-${today}-${emp.id}`,
+        });
+      }
     } else {
       const validEmployees = db.employees.filter(
         (e) => e.emailVerified !== false && e.email.includes('@') && e.status !== 'Offboarded' && e.status !== 'Discontinued'

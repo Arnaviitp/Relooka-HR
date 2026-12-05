@@ -1,5 +1,6 @@
 export type ModuleId =
   | 'overview'
+  | 'daily-deliverables'
   | 'leave-management'
   | 'employee-profile'
   | 'departments'
@@ -51,6 +52,7 @@ export interface AgentActivityLogEntry {
     | 'Sheets'
     | 'Email'
     | 'KPI/Tasks'
+    | 'Daily Deliverables'
     | 'Onboarding/Offboarding'
     | 'Chat'
     | 'System';
@@ -425,6 +427,9 @@ export interface EmailLogEntry {
   recipient: string;
   type:
     | 'Daily Assignment'
+    | 'Daily Deliverables Reminder'
+    | 'Deliverable Review'
+    | 'Help Request'
     | 'Management Summary'
     | 'Deadline Reminder'
     | 'Submission Confirmation'
@@ -700,6 +705,268 @@ export interface OffboardingRecord {
   checklist: ChecklistStep[];
 }
 
+export type DeliverableStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Under Review'
+  | 'Additional Info Requested'
+  | 'Returned for Revision'
+  | 'Approved';
+
+export type DeliverableVerdict = 'Proved' | 'Disproved' | 'Still Open' | '';
+
+export interface DeliverableSourceReference {
+  id: string;
+  factOrMetric: string;
+  sourceName: string;
+  sourceLink: string;
+  dateAccessedOrPublished: string;
+  supportingNote: string;
+}
+
+export interface DeliverableVisualEvidence {
+  id: string;
+  kind: 'Table' | 'Chart' | 'Plot or Graph' | 'Diagram or Figure' | 'Screenshot' | 'Document';
+  title: string;
+  sourceAttribution: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  localUrl?: string;
+  driveFileId?: string;
+  driveLink?: string;
+  tableData?: {
+    headers: string[];
+    rows: string[][];
+  };
+  chartConfig?: {
+    chartType: 'bar' | 'line' | 'pie';
+    labels: string[];
+    values: number[];
+    unit?: string;
+  };
+  diagramText?: string;
+  externalUrl?: string;
+  createdAt: string;
+}
+
+export interface DeliverableSections {
+  section01Problem: {
+    narrativeHtml: string;
+    plainText: string;
+    whoIsAffected: string;
+    whatIsGoingWrong: string;
+    whyItMattersNow: string;
+    workUndertaken: string;
+    notApplicableReason?: string;
+  };
+  section02Hypothesis: {
+    narrativeHtml: string;
+    plainText: string;
+    ifWeDoX: string;
+    thenYWillHappen: string;
+    becauseZ: string;
+    proposedAction: string;
+    expectedOutcome: string;
+    notApplicableReason?: string;
+  };
+  section03DataAndSources: {
+    narrativeHtml: string;
+    plainText: string;
+    sources: DeliverableSourceReference[];
+    visuals: DeliverableVisualEvidence[];
+    notApplicableReason?: string;
+  };
+  section04Conclusion: {
+    narrativeHtml: string;
+    plainText: string;
+    findingsIndication: string;
+    significance: string;
+    notApplicableReason?: string;
+  };
+  section05Arguments: {
+    supportingHtml: string;
+    supportingPlainText: string;
+    challengingHtml: string;
+    challengingPlainText: string;
+    verdict: DeliverableVerdict;
+    verdictExplanation: string;
+    notApplicableReason?: string;
+  };
+  section06UpcomingImpacts: {
+    narrativeHtml: string;
+    plainText: string;
+    customersImpact: string;
+    lendersImpact: string;
+    operationsImpact: string;
+    businessPerformanceImpact: string;
+    productDevelopmentImpact: string;
+    otherStakeholdersImpact: string;
+    expectedOutcome: string;
+    expectedImpactDate: string;
+    shortTermImplications: string;
+    longTermImplications: string;
+    dependenciesAndRisks: string;
+    alreadyAchievedNote?: string;
+    notApplicableReason?: string;
+  };
+  section07ImmediateHelpNeeded: {
+    narrativeHtml: string;
+    plainText: string;
+    assistanceRequired: string;
+    whyNeeded: string;
+    requestedRecipientId?: string;
+    requestedRecipientName: string;
+    requestedRecipientDepartment?: string;
+    alreadyTried: string;
+    requiredDeadline: string;
+    consequenceIfNotReceived: string;
+    noHelpNeeded?: boolean;
+    notApplicableReason?: string;
+  };
+}
+
+export interface DeliverableAiSectionCheck {
+  sectionNumber: number;
+  sectionName: string;
+  complete: boolean;
+  summary: string;
+}
+
+export interface DeliverableAiReview {
+  reviewedAt: string;
+  modelUsed: string;
+  completenessScore: number;
+  sectionChecks: DeliverableAiSectionCheck[];
+  completenessAssessment: string;
+  missingInformation: string[];
+  qualityObservations: string[];
+  sourceVerificationFindings: string[];
+  evidenceVsOpinionNotes: string[];
+  duplicateOrContradictionWarnings: string[];
+  improvementRecommendations: string[];
+  helpRequestsIdentified: string[];
+  suggestedReviewerActions: string[];
+  autoApproved: false;
+}
+
+export interface DeliverableReviewDecision {
+  id: string;
+  versionNumber: number;
+  action:
+    | 'Submitted'
+    | 'Resubmitted'
+    | 'Approved'
+    | 'Returned for Revision'
+    | 'Requested Additional Information'
+    | 'Feedback Added'
+    | 'Help Escalated';
+  reviewerId: string;
+  reviewerName: string;
+  reviewerRole: UserRole;
+  comment: string;
+  timestamp: string;
+}
+
+export interface DeliverableVersionSnapshot {
+  versionNumber: number;
+  savedAt: string;
+  savedBy: string;
+  statusAtSnapshot: DeliverableStatus;
+  changeSummary: string;
+  sections: DeliverableSections;
+  aiReview?: DeliverableAiReview;
+}
+
+export interface DeliverableHelpRequest {
+  id: string;
+  reportId: string;
+  submissionCode: string;
+  requesterId: string;
+  requesterName: string;
+  requesterDepartment: string;
+  recipientId?: string;
+  recipientName: string;
+  recipientDepartment?: string;
+  recipientEmail?: string;
+  assistanceRequired: string;
+  whyNeeded: string;
+  alreadyTried: string;
+  requiredDeadline: string;
+  consequence: string;
+  status: 'Open' | 'Acknowledged' | 'Escalated' | 'Resolved';
+  escalatedTo?: string;
+  escalatedAt?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+  createdAt: string;
+}
+
+export interface DeliverableDriveReference {
+  folderPath: string;
+  rootFolderId: string;
+  reportDriveFileId?: string;
+  reportDriveUrl?: string;
+  attachmentDriveFiles: Array<{
+    visualId: string;
+    fileName: string;
+    driveFileId?: string;
+    driveUrl?: string;
+  }>;
+  syncStatus: 'Synced' | 'Pending Sync (Local Stored)' | 'Failed (Retry Queued)';
+  lastSyncedAt?: string;
+  syncError?: string;
+}
+
+export interface DeliverableSheetsSyncStatus {
+  synced: boolean;
+  lastSyncedAt?: string;
+  tabName: string;
+  employeeTabName: string;
+  rowKey: string;
+  error?: string;
+}
+
+export interface DailyDeliverableReport {
+  id: string;
+  submissionCode: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  designation: string;
+  reportingManager: string;
+  reportingDate: string;
+  reportingDateOverrideReason?: string;
+  workAssociationType:
+    | 'Assigned Task'
+    | 'Project'
+    | 'KPI/KRA'
+    | 'Unplanned Initiative / Additional Work';
+  linkedTaskId?: string;
+  linkedTaskTitle?: string;
+  linkedKpiId?: string;
+  linkedKpiTitle?: string;
+  linkedKraTitle?: string;
+  projectName?: string;
+  unplannedExplanation?: string;
+  status: DeliverableStatus;
+  currentVersion: number;
+  sections: DeliverableSections;
+  versions: DeliverableVersionSnapshot[];
+  aiReview?: DeliverableAiReview;
+  reviewHistory: DeliverableReviewDecision[];
+  currentReviewerName?: string;
+  currentReviewerId?: string;
+  lastReviewedAt?: string;
+  driveReference: DeliverableDriveReference;
+  sheetsSync: DeliverableSheetsSyncStatus;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt?: string;
+  approvedAt?: string;
+}
+
 export interface HrDatabase {
   organization: {
     name: string;
@@ -725,6 +992,8 @@ export interface HrDatabase {
   assets: AssetAccessItem[];
   workSubmissions: WorkSubmission[];
   dailyTasks: DailyTask[];
+  dailyDeliverables: DailyDeliverableReport[];
+  deliverableHelpRequests: DeliverableHelpRequest[];
   weeklyDeliverables: WeeklyDeliverable[];
   monthlyAppraisals: MonthlyAppraisalScore[];
   nineBoxGrid: NineBoxEntry[];

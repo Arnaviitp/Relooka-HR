@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type {
   AuthenticityLabel,
+  DailyDeliverableReport,
   DailyTask,
   EmailLogEntry,
   HrDatabase,
@@ -14,6 +15,11 @@ import type {
   WorkSubmission,
 } from '../shared/types.js';
 import { BALAJI_APPROVER, computeLeaveDashboard, parseLeaveEmailContent, createLeaveRequest } from './leaveService.js';
+import {
+  getTodayKolkataDate,
+  getUploadedEvidenceFileMeta,
+  serializeReportToMarkdown,
+} from './dailyDeliverablesService.js';
 
 const execFileAsync = promisify(execFile);
 const DRIVE_FOLDER_ID = '1o-OsgbFI9evmj7qJ28LrbG7b7stb-y-M';
@@ -531,7 +537,7 @@ export async function dispatchEmailWithGate(
  * Builds Balaji's exclusive daily management summary covering all HR, Leave, Task, and Verification signals.
  */
 export function buildBalajiManagementSummary(db: HrDatabase): string {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayKolkataDate();
   const leaveDash = computeLeaveDashboard(db, today);
   const completedTasks = db.dailyTasks.filter((t) => t.status === 'GREEN');
   const pendingTasks = db.dailyTasks.filter((t) => t.status === 'Assigned' || t.status === 'Submitted');
@@ -544,6 +550,26 @@ export function buildBalajiManagementSummary(db: HrDatabase): string {
   );
   const highRisk = db.employees.filter((e) => e.retentionRisk === 'High' || e.workloadPercent >= 95);
 
+  const reports = db.dailyDeliverables || [];
+  const activeEmployees = db.employees.filter(
+    (e) => e.status !== 'Offboarded' && e.status !== 'Discontinued'
+  );
+  const todayReports = reports.filter((r) => r.reportingDate === today && r.status !== 'Draft');
+  const submittedEmpIds = new Set(todayReports.map((r) => r.employeeId));
+  const notSubmitted = activeEmployees.filter((e) => !submittedEmpIds.has(e.id));
+  const awaitingReview = reports.filter((r) => r.status === 'Submitted' || r.status === 'Under Review');
+  const returnedReports = reports.filter(
+    (r) => r.status === 'Returned for Revision' || r.status === 'Additional Info Requested'
+  );
+  const approvedToday = todayReports.filter((r) => r.status === 'Approved');
+  const openHelp = (db.deliverableHelpRequests || []).filter((h) => h.status !== 'Resolved');
+  const aiFlaggedReports = reports.filter(
+    (r) =>
+      r.status !== 'Draft' &&
+      r.aiReview &&
+      (r.aiReview.duplicateOrContradictionWarnings.length > 0 || r.aiReview.missingInformation.length > 0)
+  );
+
   const lines = [
     `# Relooka Daily Management & HR Summary (${today} IST)`,
     `Recipient: **${BALAJI_APPROVER.name}** (${BALAJI_APPROVER.email}) — Final Leave Approval & HR Authority`,
@@ -555,18 +581,27 @@ export function buildBalajiManagementSummary(db: HrDatabase): string {
     `- **Returning Today:** ${leaveDash.returningToday.map((l) => l.employeeName).join(', ') || 'None'}`,
     `- **Handover Issues:** ${leaveDash.unassignedHandovers.map((h) => `${h.employeeName} (${h.reason})`).join('; ') || 'None'}`,
     '',
-    '## 2. Daily Work & Task Status',
+    '## 2. Daily Deliverables & Research Reports (7-Section Template)',
+    `- **Submitted Today (${todayReports.length}):** ${todayReports.map((r) => `${r.employeeName} (${r.submissionCode}, ${r.status})`).join('; ') || 'None'}`,
+    `- **Not Yet Submitted Today (${notSubmitted.length}):** ${notSubmitted.map((e) => e.name).join(', ') || 'All submitted'}`,
+    `- **Reports Awaiting Review (${awaitingReview.length}):** ${awaitingReview.map((r) => `${r.employeeName} (${r.submissionCode})`).join(', ') || 'None'}`,
+    `- **Returned for Corrections (${returnedReports.length}):** ${returnedReports.map((r) => `${r.employeeName} (${r.submissionCode})`).join(', ') || 'None'}`,
+    `- **Approved Today (${approvedToday.length}):** ${approvedToday.map((r) => r.employeeName).join(', ') || 'None'}`,
+    `- **Important AI Review Issues (${aiFlaggedReports.length}):** ${aiFlaggedReports.map((r) => `${r.employeeName} [${r.submissionCode}]: ${r.aiReview?.duplicateOrContradictionWarnings[0] || r.aiReview?.missingInformation[0]}`).join('; ') || 'None'}`,
+    `- **Unresolved Help Requests (${openHelp.length}):** ${openHelp.map((h) => `${h.requesterName} -> ${h.recipientName} (due ${h.requiredDeadline || 'ASAP'}): ${h.assistanceRequired}`).join('; ') || 'None'}`,
+    '',
+    '## 3. Daily Work & Task Status',
     `- **Completed (GREEN):** ${completedTasks.length}`,
     `- **Partially Completed (YELLOW):** ${partialTasks.length}`,
     `- **Pending / Active:** ${pendingTasks.length}`,
     `- **Overdue Tasks (${overdueTasks.length}):** ${overdueTasks.map((t) => `${t.employeeName}: ${t.title} (due ${t.deadline})`).join('; ') || 'None'}`,
     '',
-    '## 3. AI Document Verification Problems',
+    '## 4. AI Document Verification Problems',
     flaggedSubs.length
       ? flaggedSubs.map((s) => `- **${s.employeeName}** [${s.trafficLight} / ${s.aiVerificationStatus}]: ${s.assignedTask}`).join('\n')
       : '- No flagged submissions.',
     '',
-    '## 4. Important HR Alerts',
+    '## 5. Important HR Alerts',
     highRisk.length
       ? highRisk.map((e) => `- **${e.name}** (${e.role}): Workload ${e.workloadPercent}%, Risk ${e.retentionRisk}`).join('\n')
       : '- No critical workload alerts.',
@@ -575,21 +610,40 @@ export function buildBalajiManagementSummary(db: HrDatabase): string {
 }
 
 /**
- * Builds an individual employee's daily notification containing ONLY their own tasks, KPIs, and leaves.
+ * Builds an individual employee's daily notification containing ONLY their own tasks, Daily Deliverables reminder, KPIs, and leaves.
  */
 export function buildEmployeeDailyNotification(db: HrDatabase, employeeId: string): string {
   const emp = db.employees.find((e) => e.id === employeeId);
   if (!emp) return '';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayKolkataDate();
   const myTasks = db.dailyTasks.filter((t) => t.employeeId === emp.id && t.status !== 'Cancelled');
   const myPending = db.pendingCarryForwards.filter((p) => p.employeeId === emp.id && p.currentStatus !== 'Resolved');
   const myLeaves = db.leaveRequests.filter(
     (l) => l.employeeId === emp.id && (l.status === 'Pending Approval' || l.status === 'Approved' || l.status === 'On Leave')
   );
+  const myReports = (db.dailyDeliverables || []).filter((r) => r.employeeId === emp.id);
+  const myReturnedReports = myReports.filter(
+    (r) => r.status === 'Returned for Revision' || r.status === 'Additional Info Requested'
+  );
+  const myTodaySubmitted = myReports.some((r) => r.reportingDate === today && r.status !== 'Draft');
+  const myOpenHelp = (db.deliverableHelpRequests || []).filter(
+    (h) => (h.requesterId === emp.id || h.recipientId === emp.id) && h.status !== 'Resolved'
+  );
 
   return [
     `# Good morning, ${emp.name}`,
-    `**Date:** ${today} (Asia/Kolkata) | **Role:** ${emp.role} (${emp.department})`,
+    `**Reporting Date:** ${today} (Asia/Kolkata) | **Role:** ${emp.role} (${emp.department})`,
+    '',
+    '## Daily Deliverables (7-Section Research & Work Entry)',
+    `- **Today's Submission Status:** ${myTodaySubmitted ? 'Submitted' : 'Pending — Please submit before 19:00 IST'}`,
+    `- **Submission Deadline:** ${today} 19:00 IST`,
+    `- **Daily Deliverables Form Link:** Relooka REMS -> Daily Deliverables (\`${db.organization.driveFolderUrl}\`)`,
+    ...(myReturnedReports.length
+      ? myReturnedReports.map(
+          (r) =>
+            `- **ACTION REQUIRED (Returned Report):** ${r.submissionCode} (${r.reportingDate}) — ${r.status}: ${r.reviewHistory[0]?.comment || 'See manager feedback'}`
+        )
+      : []),
     '',
     '## Assigned Tasks & Priorities',
     myTasks.length
@@ -600,6 +654,16 @@ export function buildEmployeeDailyNotification(db: HrDatabase, employeeId: strin
           )
           .join('\n')
       : '- No active tasks assigned yet today.',
+    '',
+    '## Outstanding Help Requests',
+    myOpenHelp.length
+      ? myOpenHelp
+          .map(
+            (h) =>
+              `- **[${h.status}] ${h.submissionCode}:** ${h.requesterName} requested help from ${h.recipientName} (Due ${h.requiredDeadline || 'ASAP'}): ${h.assistanceRequired}`
+          )
+          .join('\n')
+      : '- No outstanding help requests.',
     '',
     '## Pending Previous Work',
     myPending.length
@@ -927,12 +991,120 @@ export function buildAllSheetsMatrices(db: HrDatabase): SheetsTabMatrix[] {
     }),
   });
 
-  // 5. Individual Employee Tabs
+  // 5. Daily Deliverables Tab (exact standardized 7-section columns + links, deduplicated by submissionCode)
+  const deliverableRows: string[][] = [];
+  const seenSubmissionCodes = new Set<string>();
+  (db.dailyDeliverables || []).forEach((r) => {
+    if (r.status === 'Draft') return;
+    if (seenSubmissionCodes.has(r.submissionCode)) return;
+    seenSubmissionCodes.add(r.submissionCode);
+
+    const taskOrProj =
+      r.linkedTaskTitle ||
+      r.linkedKpiTitle ||
+      r.projectName ||
+      (r.workAssociationType === 'Unplanned Initiative / Additional Work'
+        ? `Unplanned: ${r.unplannedExplanation || ''}`
+        : r.workAssociationType);
+
+    const sourcesSummary = [
+      r.sections.section03DataAndSources.plainText.slice(0, 180),
+      ...r.sections.section03DataAndSources.sources.map(
+        (s) => `${s.sourceName} (${s.dateAccessedOrPublished}): ${s.sourceLink}`
+      ),
+      ...r.sections.section03DataAndSources.visuals.map(
+        (v) => `[${v.kind}: ${v.title} | Src: ${v.sourceAttribution}] ${v.driveLink || v.externalUrl || v.localUrl || ''}`
+      ),
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const argsSummary = `Supporting: ${r.sections.section05Arguments.supportingPlainText.slice(0, 120)} | Challenging: ${r.sections.section05Arguments.challengingPlainText.slice(0, 120)} | Verdict: ${r.sections.section05Arguments.verdict} (${r.sections.section05Arguments.verdictExplanation})`;
+    const impactsSummary = [
+      r.sections.section06UpcomingImpacts.plainText.slice(0, 140),
+      r.sections.section06UpcomingImpacts.expectedImpactDate ? `Target Date: ${r.sections.section06UpcomingImpacts.expectedImpactDate}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    const helpSummary = r.sections.section07ImmediateHelpNeeded.noHelpNeeded
+      ? 'None'
+      : `${r.sections.section07ImmediateHelpNeeded.requestedRecipientName}: ${r.sections.section07ImmediateHelpNeeded.assistanceRequired} (By ${r.sections.section07ImmediateHelpNeeded.requiredDeadline || 'ASAP'})`;
+
+    const linksSummary = [
+      r.driveReference?.reportDriveUrl ? `Report: ${r.driveReference.reportDriveUrl}` : '',
+      ...(r.driveReference?.attachmentDriveFiles || [])
+        .map((a) => (a.driveUrl ? `${a.fileName}: ${a.driveUrl}` : '')),
+      ...r.sections.section03DataAndSources.sources.map((s) => s.sourceLink),
+    ]
+      .filter(Boolean)
+      .join(' ; ');
+
+    deliverableRows.push([
+      r.submissionCode,
+      r.reportingDate,
+      `${r.employeeName} (${r.employeeCode})`,
+      r.department,
+      taskOrProj,
+      r.sections.section01Problem.plainText.slice(0, 280) || r.sections.section01Problem.whatIsGoingWrong,
+      r.sections.section02Hypothesis.ifWeDoX
+        ? `If ${r.sections.section02Hypothesis.ifWeDoX}, then ${r.sections.section02Hypothesis.thenYWillHappen}, because ${r.sections.section02Hypothesis.becauseZ}`
+        : r.sections.section02Hypothesis.plainText.slice(0, 280),
+      sourcesSummary,
+      r.sections.section04Conclusion.plainText.slice(0, 280) || r.sections.section04Conclusion.findingsIndication,
+      argsSummary,
+      impactsSummary,
+      helpSummary,
+      `${r.status} (v${r.currentVersion})`,
+      r.currentReviewerName || r.reportingManager,
+      linksSummary || db.organization.driveFolderUrl,
+    ]);
+  });
+
+  matrices.push({
+    tabName: 'Daily Deliverables',
+    headers: [
+      'Submission ID',
+      'Date',
+      'Employee',
+      'Department',
+      'Task/Project',
+      'Problem',
+      'Hypothesis',
+      'Data & Sources',
+      'Conclusion',
+      'Arguments',
+      'Upcoming Impacts',
+      'Help Needed',
+      'Status',
+      'Reviewer',
+      'Report & Evidence Links',
+    ],
+    rows: deliverableRows,
+  });
+
+  // 6. Individual Employee Tabs
   db.employees.forEach((e) => {
     const subs = db.workSubmissions.filter((s) => s.employeeId === e.id);
     const empTasks = db.dailyTasks.filter((t) => t.employeeId === e.id);
+    const empDeliverables = (db.dailyDeliverables || []).filter(
+      (r) => r.employeeId === e.id && r.status !== 'Draft'
+    );
     const rows: string[][] = [];
     const seen = new Set<string>();
+    empDeliverables.forEach((r) => {
+      if (seen.has(r.submissionCode)) return;
+      seen.add(r.submissionCode);
+      rows.push([
+        r.reportingDate,
+        `[Daily Deliverable ${r.submissionCode}] ${r.linkedTaskTitle || r.linkedKpiTitle || r.projectName || r.workAssociationType}`,
+        r.linkedKpiTitle || r.linkedKraTitle || e.role,
+        r.sections.section04Conclusion.plainText.slice(0, 140) || r.sections.section01Problem.plainText.slice(0, 140),
+        r.driveReference?.reportDriveUrl || r.sections.section03DataAndSources.sources[0]?.sourceLink || '',
+        r.aiReview ? `${r.aiReview.completenessScore}% AI Reviewed` : 'Pending AI Review',
+        `${r.status} (v${r.currentVersion})`,
+        r.reviewHistory[0]?.comment || '',
+      ]);
+    });
     subs.forEach((s) => {
       seen.add(`${s.date}:${s.assignedTask}`);
       rows.push([
@@ -1082,5 +1254,146 @@ export async function syncLiveGoogleSheets(
       details: record.error || 'Sync failed',
     });
     return record;
+  }
+}
+
+async function ensureDriveChildFolder(parentId: string, folderName: string): Promise<string> {
+  const { stdout } = await execFileAsync(
+    'gdrive',
+    ['readonly', 'ls', parentId, '--json'],
+    { timeout: 12000 }
+  );
+  const children = JSON.parse(stdout || '[]') as Array<{ id: string; name: string; mimeType: string }>;
+  const found = children.find(
+    (c) => c.mimeType === 'application/vnd.google-apps.folder' && c.name.toLowerCase() === folderName.toLowerCase()
+  );
+  if (found) return found.id;
+
+  const { stdout: mkOut } = await execFileAsync(
+    'gdrive',
+    ['mutate', 'mkdir', folderName, '--parent', parentId, '--json'],
+    { timeout: 12000 }
+  );
+  const created = JSON.parse(mkOut || '{}') as { id?: string };
+  if (!created.id) {
+    throw new Error(`Failed to create Drive folder "${folderName}"`);
+  }
+  return created.id;
+}
+
+/**
+ * Uploads a Daily Deliverable report snapshot and its local visual evidence files to the structured
+ * Relooka Google Drive hierarchy: Relooka / Daily Deliverables / Year / Month / Employee.
+ * Preserves versioned history (never overwrites previous versions) and fails safely if Drive CLI is offline.
+ */
+export async function uploadDailyDeliverableToDrive(
+  db: HrDatabase,
+  report: DailyDeliverableReport
+): Promise<DailyDeliverableReport['driveReference']> {
+  const [year = '2026', month = '12'] = report.reportingDate.split('-');
+  const folderPath = `Relooka / Daily Deliverables / ${year} / ${month} / ${report.employeeName}`;
+  const tmpDir = getCacheDir('.drive_deliverables_tmp');
+  const mdPath = path.join(
+    tmpDir,
+    `${report.submissionCode}_v${report.currentVersion}_${report.reportingDate}.md`
+  );
+  fs.writeFileSync(mdPath, serializeReportToMarkdown(report), 'utf-8');
+
+  try {
+    const deliverablesRootId = await ensureDriveChildFolder(DRIVE_FOLDER_ID, 'Daily Deliverables');
+    const yearFolderId = await ensureDriveChildFolder(deliverablesRootId, year);
+    const monthFolderId = await ensureDriveChildFolder(yearFolderId, month);
+    const empFolderId = await ensureDriveChildFolder(monthFolderId, report.employeeName);
+
+    const { stdout: uploadOut } = await execFileAsync(
+      'gdrive',
+      ['mutate', 'upload', mdPath, '--parent', empFolderId, '--json'],
+      { timeout: 15000 }
+    );
+    const uploadedReport = JSON.parse(uploadOut || '{}') as { id?: string };
+    const reportDriveFileId = uploadedReport.id;
+    const reportDriveUrl = reportDriveFileId
+      ? `https://drive.google.com/file/d/${reportDriveFileId}/view`
+      : undefined;
+
+    const attachmentDriveFiles = [...(report.driveReference?.attachmentDriveFiles || [])];
+    for (const vis of report.sections.section03DataAndSources.visuals) {
+      if (!vis.localUrl) continue;
+      if (attachmentDriveFiles.some((a) => a.visualId === vis.id && a.driveFileId)) continue;
+      const fileId = vis.localUrl.split('/').pop() || '';
+      const meta = getUploadedEvidenceFileMeta(fileId);
+      if (!meta || !fs.existsSync(meta.localPath)) continue;
+      try {
+        const { stdout: visOut } = await execFileAsync(
+          'gdrive',
+          ['mutate', 'upload', meta.localPath, '--parent', empFolderId, '--json'],
+          { timeout: 15000 }
+        );
+        const visUploaded = JSON.parse(visOut || '{}') as { id?: string };
+        if (visUploaded.id) {
+          const driveUrl = `https://drive.google.com/file/d/${visUploaded.id}/view`;
+          vis.driveFileId = visUploaded.id;
+          vis.driveLink = driveUrl;
+          attachmentDriveFiles.push({
+            visualId: vis.id,
+            fileName: vis.fileName || vis.title,
+            driveFileId: visUploaded.id,
+            driveUrl,
+          });
+        }
+      } catch {
+        // Keep local file reference even if one attachment upload fails
+      }
+    }
+
+    const driveRef: DailyDeliverableReport['driveReference'] = {
+      folderPath,
+      rootFolderId: empFolderId,
+      reportDriveFileId,
+      reportDriveUrl,
+      attachmentDriveFiles,
+      syncStatus: 'Synced',
+      lastSyncedAt: new Date().toISOString(),
+    };
+    report.driveReference = driveRef;
+
+    logAgentActivity(db, {
+      actor: 'Drive Sync Engine',
+      actionType: 'DELIVERABLE_DRIVE_UPLOAD',
+      category: 'Drive',
+      target: `${report.submissionCode} (${report.employeeName})`,
+      result: 'Success',
+      requiresApproval: false,
+      details: `Uploaded v${report.currentVersion} to ${folderPath}`,
+    });
+
+    return driveRef;
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const driveRef: DailyDeliverableReport['driveReference'] = {
+      ...(report.driveReference || {
+        folderPath,
+        rootFolderId: DRIVE_FOLDER_ID,
+        attachmentDriveFiles: [],
+      }),
+      folderPath,
+      syncStatus: 'Failed (Retry Queued)',
+      syncError: errMsg.split('\n')[0],
+    };
+    report.driveReference = driveRef;
+    logAgentActivity(db, {
+      actor: 'Drive Sync Engine',
+      actionType: 'DELIVERABLE_DRIVE_UPLOAD',
+      category: 'Drive',
+      target: `${report.submissionCode} (${report.employeeName})`,
+      result: 'Error',
+      requiresApproval: false,
+      details: `Stored locally in REMS DB; Drive sync queued for retry (${driveRef.syncError}).`,
+    });
+    return driveRef;
+  } finally {
+    if (fs.existsSync(mdPath)) {
+      fs.unlinkSync(mdPath);
+    }
   }
 }

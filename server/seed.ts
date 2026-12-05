@@ -753,6 +753,8 @@ export function createSeedDatabase(): HrDatabase {
         status: 'Assigned',
       },
     ],
+    dailyDeliverables: [],
+    deliverableHelpRequests: [],
     weeklyDeliverables: [
       { id: 'wd-1', week: 1, dueDate: '01-Nov-2026', milestone: 'One shared fact base', owners: 'Debojyoti; Priyanshu', deliverable: 'Hypothesis register with owner for every deck hypothesis', status: 'Not Started' },
       { id: 'wd-2', week: 1, dueDate: '01-Nov-2026', milestone: 'One shared fact base', owners: 'Joel; Amrit; Ayan', deliverable: 'MVP audit against deck claims with real-world-use gap log', status: 'Not Started' },

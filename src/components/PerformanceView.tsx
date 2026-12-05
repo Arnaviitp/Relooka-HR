@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { AlertCircle, Award, Grid, MessageSquare, Plus, Star } from 'lucide-react';
 import type {
   AppraisalRecord,
+  DailyDeliverableReport,
   DailyTask,
+  DeliverableHelpRequest,
   Employee,
   MonthlyAppraisalScore,
   NineBoxEntry,
@@ -38,6 +40,8 @@ export function PerformanceView({
   appraisals,
   employees,
   tasks,
+  dailyDeliverables = [],
+  deliverableHelpRequests = [],
   weeklyDeliverables,
   monthlyAppraisals,
   nineBoxGrid,
@@ -52,6 +56,8 @@ export function PerformanceView({
   appraisals: AppraisalRecord[];
   employees: Employee[];
   tasks: DailyTask[];
+  dailyDeliverables?: DailyDeliverableReport[];
+  deliverableHelpRequests?: DeliverableHelpRequest[];
   weeklyDeliverables: WeeklyDeliverable[];
   monthlyAppraisals: MonthlyAppraisalScore[];
   nineBoxGrid: NineBoxEntry[];
@@ -63,7 +69,7 @@ export function PerformanceView({
   onSaveNineBox: (updated: NineBoxEntry[]) => void;
   onSaveFeedbacks: (updated: QuarterlyFeedback[]) => void;
 }) {
-  const [tab, setTab] = useState<'weekly' | 'milestones' | 'monthly' | 'ninebox' | 'pending' | 'quarterly'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'deliverables-evidence' | 'milestones' | 'monthly' | 'ninebox' | 'pending' | 'quarterly'>('weekly');
   const [weekFilter, setWeekFilter] = useState<number | 'ALL'>('ALL');
   const [fbOpen, setFbOpen] = useState(false);
   const [fbError, setFbError] = useState<string | null>(null);
@@ -142,6 +148,7 @@ export function PerformanceView({
         {(
           [
             ['weekly', 'Weekly Scorecards'],
+            ['deliverables-evidence', `Daily Deliverables Evidence (${dailyDeliverables.filter((r) => r.status !== 'Draft').length})`],
             ['milestones', `KPI Workbook Milestones (${weeklyDeliverables.length})`],
             ['monthly', 'Monthly Weighted Appraisal'],
             ['ninebox', '9-Box Talent Grid'],
@@ -210,6 +217,66 @@ export function PerformanceView({
                         </div>
                       </td>
                       <td className="px-4 py-3"><Badge tone={band.tone}>{band.label}</Badge></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* TAB 1b: DAILY DELIVERABLES PERFORMANCE EVIDENCE */}
+      {tab === 'deliverables-evidence' && (
+        <Card className="overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 text-xs text-slate-700">
+            <strong>Daily Deliverables Evidence Integration:</strong> Report submissions serve as qualitative &amp; evidentiary performance context (not an automatic measure of task completion). Honest &ldquo;Disproved&rdquo; or &ldquo;Still Open&rdquo; research findings are valued equally alongside &ldquo;Proved&rdquo; outcomes.
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Submitted Reports</th>
+                  <th className="px-4 py-3">Approved</th>
+                  <th className="px-4 py-3">Sources &amp; Visuals</th>
+                  <th className="px-4 py-3">Hypotheses Verdict Mix</th>
+                  <th className="px-4 py-3">Open Help Asks</th>
+                  <th className="px-4 py-3">Latest Conclusion &amp; Feedback</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {employees.map((e) => {
+                  const empReps = dailyDeliverables.filter((r) => r.employeeId === e.id && r.status !== 'Draft');
+                  const approved = empReps.filter((r) => r.status === 'Approved').length;
+                  const evidenceCount = empReps.reduce(
+                    (sum, r) =>
+                      sum +
+                      r.sections.section03DataAndSources.sources.length +
+                      r.sections.section03DataAndSources.visuals.length,
+                    0
+                  );
+                  const verdicts = empReps.map((r) => r.sections.section05Arguments.verdict).filter(Boolean);
+                  const openHelp = deliverableHelpRequests.filter(
+                    (h) => h.requesterId === e.id && h.status !== 'Resolved'
+                  ).length;
+                  const latest = empReps[0];
+                  return (
+                    <tr key={e.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-slate-900">{e.name}</p>
+                        <p className="text-[11px] text-slate-500">{e.role}</p>
+                      </td>
+                      <td className="px-4 py-3 font-semibold">{empReps.length}</td>
+                      <td className="px-4 py-3 text-emerald-700 font-semibold">{approved}</td>
+                      <td className="px-4 py-3">{evidenceCount}</td>
+                      <td className="px-4 py-3">{verdicts.join(', ') || '—'}</td>
+                      <td className="px-4 py-3">{openHelp}</td>
+                      <td className="px-4 py-3 max-w-xs truncate text-slate-600">
+                        {latest
+                          ? latest.sections.section04Conclusion.plainText || latest.sections.section04Conclusion.findingsIndication
+                          : 'No submissions yet'}
+                      </td>
                     </tr>
                   );
                 })}

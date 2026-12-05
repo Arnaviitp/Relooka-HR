@@ -22,7 +22,9 @@ export function NotificationsView({
     (e) => e.emailVerified !== false && e.email.includes('@')
   );
 
-  const handleTrigger = async (type: 'Test Email' | 'Daily Assignment' | 'Management Summary') => {
+  const handleTrigger = async (
+    type: 'Test Email' | 'Daily Assignment' | 'Daily Deliverables Reminder' | 'Management Summary'
+  ) => {
     setSending(true);
     try {
       const res = await triggerNotification(type);
@@ -57,6 +59,13 @@ export function NotificationsView({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-medium text-indigo-700"
             >
               <Send className="w-3.5 h-3.5" /> Send Balaji Summary
+            </button>
+            <button
+              onClick={() => handleTrigger('Daily Deliverables Reminder')}
+              disabled={sending}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-medium text-amber-800"
+            >
+              <Send className="w-3.5 h-3.5" /> Send Daily Deliverables Reminder
             </button>
             <button
               onClick={() => handleTrigger('Daily Assignment')}
@@ -144,6 +153,7 @@ export function NotificationsView({
               <ul className="list-disc pl-4 text-[11px] space-y-0.5">
                 <li>New leave applications &amp; pending leave approvals</li>
                 <li>Employee daily work completion &amp; overdue/incomplete tasks</li>
+                <li>Daily Deliverables submissions, missing reports &amp; unresolved help requests</li>
                 <li>AI document verification results &amp; performance reports</li>
                 <li>Upcoming leaves, employee returns &amp; HR alerts</li>
               </ul>

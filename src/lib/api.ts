@@ -1,7 +1,11 @@
 import type {
   AgentAction,
   AuthUser,
+  DailyDeliverableReport,
   DailyTask,
+  DeliverableHelpRequest,
+  DeliverableReviewDecision,
+  DeliverableSections,
   EmailLogEntry,
   HrDatabase,
   KpiKraItem,
@@ -363,7 +367,7 @@ export async function approveTestEmailApi(): Promise<{
 }
 
 export async function triggerNotification(
-  type: 'Test Email' | 'Daily Assignment' | 'Management Summary'
+  type: 'Test Email' | 'Daily Assignment' | 'Daily Deliverables Reminder' | 'Management Summary'
 ): Promise<{ emailLogs: EmailLogEntry[]; notificationConfig: HrDatabase['notificationConfig'] }> {
   const res = await fetch('/api/notifications/send', {
     method: 'POST',
@@ -371,6 +375,128 @@ export async function triggerNotification(
     body: JSON.stringify({ type }),
   });
   return parseJsonOrThrow(res, 'Failed to trigger notification');
+}
+
+// Daily Deliverables APIs
+export interface DeliverablePayload {
+  id?: string;
+  employeeId?: string;
+  reportingDate?: string;
+  reportingDateOverrideReason?: string;
+  workAssociationType: DailyDeliverableReport['workAssociationType'];
+  linkedTaskId?: string;
+  linkedTaskTitle?: string;
+  linkedKpiId?: string;
+  linkedKpiTitle?: string;
+  linkedKraTitle?: string;
+  projectName?: string;
+  unplannedExplanation?: string;
+  sections: DeliverableSections;
+  changeSummary?: string;
+}
+
+export async function fetchDeliverablesApi(): Promise<{
+  reports: DailyDeliverableReport[];
+  helpRequests: DeliverableHelpRequest[];
+  todayKolkata: string;
+}> {
+  const res = await fetch('/api/deliverables', { headers: authHeaders() });
+  return parseJsonOrThrow(res, 'Failed to load daily deliverables');
+}
+
+export async function uploadDeliverableEvidenceApi(payload: {
+  fileName: string;
+  mimeType: string;
+  base64Data: string;
+}): Promise<{
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  localUrl: string;
+  uploadedAt: string;
+}> {
+  const res = await fetch('/api/deliverables/upload', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Evidence upload failed');
+}
+
+export async function fetchEvidenceFileBlobUrl(localUrl: string): Promise<string> {
+  const res = await fetch(localUrl, { headers: authHeaders() });
+  if (!res.ok) throw new Error('Unable to load evidence file');
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function saveDeliverableDraftApi(payload: DeliverablePayload): Promise<{
+  report: DailyDeliverableReport;
+  dailyDeliverables: DailyDeliverableReport[];
+}> {
+  const res = await fetch('/api/deliverables/draft', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Failed to save draft');
+}
+
+export async function submitDeliverableReportApi(payload: DeliverablePayload): Promise<{
+  report: DailyDeliverableReport;
+  helpRequest?: DeliverableHelpRequest | null;
+  syncWarning?: string;
+  dailyDeliverables: DailyDeliverableReport[];
+  deliverableHelpRequests: DeliverableHelpRequest[];
+}> {
+  const res = await fetch('/api/deliverables/submit', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Failed to submit daily deliverable');
+}
+
+export async function reviewDeliverableReportApi(
+  reportId: string,
+  action: DeliverableReviewDecision['action'],
+  comment: string
+): Promise<{
+  report: DailyDeliverableReport;
+  dailyDeliverables: DailyDeliverableReport[];
+}> {
+  const res = await fetch(`/api/deliverables/${reportId}/review`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ action, comment }),
+  });
+  return parseJsonOrThrow(res, 'Failed to submit review decision');
+}
+
+export async function actOnHelpRequestApi(
+  helpId: string,
+  payload: { action: 'Acknowledged' | 'Escalated' | 'Resolved'; escalatedTo?: string; note?: string }
+): Promise<{
+  helpRequest: DeliverableHelpRequest;
+  deliverableHelpRequests: DeliverableHelpRequest[];
+}> {
+  const res = await fetch(`/api/deliverables/help-requests/${helpId}/action`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res, 'Failed to update help request');
+}
+
+export async function retryDeliverableSyncApi(reportId: string): Promise<{
+  report: DailyDeliverableReport;
+}> {
+  const res = await fetch(`/api/deliverables/${reportId}/retry-sync`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  return parseJsonOrThrow(res, 'Retry sync failed');
 }
 
 export async function sendAgentMessage(

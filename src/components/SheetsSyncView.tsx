@@ -14,6 +14,7 @@ import { Badge, Card, PageHeader } from './ui';
 
 type SheetTab =
   | 'master'
+  | 'daily-deliverables'
   | 'employee'
   | 'daily-log'
   | 'leave-register'
@@ -40,13 +41,14 @@ export function SheetsSyncView({
 
   const tabs: Array<{ id: SheetTab; label: string; exportSlug: string }> = [
     { id: 'master', label: '1. Master Employee Tracker', exportSlug: 'master' },
-    { id: 'employee', label: '2. Individual Employee Tabs', exportSlug: `employee-${selectedEmp?.id || ''}` },
-    { id: 'daily-log', label: '3. Daily Work Log', exportSlug: 'daily-log' },
-    { id: 'leave-register', label: '4. Leave Register', exportSlug: 'leave-register' },
-    { id: 'performance', label: '5. Performance Records', exportSlug: 'performance' },
-    { id: 'kpi-kra', label: '6. KPI / KRA Tracker', exportSlug: 'kpi-kra' },
-    { id: 'recruitment', label: '7. Recruitment Tracker', exportSlug: 'recruitment' },
-    { id: 'onboarding-offboarding', label: '8. Onboarding & Offboarding', exportSlug: 'onboarding' },
+    { id: 'daily-deliverables', label: `2. Daily Deliverables (${(db.dailyDeliverables || []).filter((r) => r.status !== 'Draft').length})`, exportSlug: 'daily-deliverables' },
+    { id: 'employee', label: '3. Individual Employee Tabs', exportSlug: `employee-${selectedEmp?.id || ''}` },
+    { id: 'daily-log', label: '4. Daily Work Log', exportSlug: 'daily-log' },
+    { id: 'leave-register', label: '5. Leave Register', exportSlug: 'leave-register' },
+    { id: 'performance', label: '6. Performance Records', exportSlug: 'performance' },
+    { id: 'kpi-kra', label: '7. KPI / KRA Tracker', exportSlug: 'kpi-kra' },
+    { id: 'recruitment', label: '8. Recruitment Tracker', exportSlug: 'recruitment' },
+    { id: 'onboarding-offboarding', label: '9. Onboarding & Offboarding', exportSlug: 'onboarding' },
   ];
 
   const sheetsIntegration = db.integrations.find((i) => i.id === 'gsheets');
@@ -139,7 +141,48 @@ export function SheetsSyncView({
             {tabs.find((t) => t.id === activeTab)?.label}
           </div>
           <div className="flex items-center gap-2">
-            {activeTab === 'employee' && (
+            {activeTab === 'daily-deliverables' && (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">Submission ID</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Task / Project</th>
+                  <th className="px-4 py-3">Problem</th>
+                  <th className="px-4 py-3">Verdict</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Reviewer</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(db.dailyDeliverables || []).filter((r) => r.status !== 'Draft').length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                      No submitted Daily Deliverables yet. Reports sync automatically into the Daily Deliverables tab without touching Sheet1.
+                    </td>
+                  </tr>
+                ) : (
+                  (db.dailyDeliverables || [])
+                    .filter((r) => r.status !== 'Draft')
+                    .map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-mono text-[11px]">{r.submissionCode}</td>
+                        <td className="px-4 py-3">{r.reportingDate}</td>
+                        <td className="px-4 py-3 font-semibold">{r.employeeName}</td>
+                        <td className="px-4 py-3">{r.linkedTaskTitle || r.linkedKpiTitle || r.projectName || r.workAssociationType}</td>
+                        <td className="px-4 py-3 max-w-xs truncate">{r.sections.section01Problem.plainText || r.sections.section01Problem.whatIsGoingWrong}</td>
+                        <td className="px-4 py-3">{r.sections.section05Arguments.verdict || '—'}</td>
+                        <td className="px-4 py-3"><Badge tone={r.status === 'Approved' ? 'emerald' : r.status === 'Returned for Revision' ? 'rose' : 'indigo'}>{r.status}</Badge></td>
+                        <td className="px-4 py-3">{r.currentReviewerName || r.reportingManager}</td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {activeTab === 'employee' && (
               <select
                 value={selectedEmpId}
                 onChange={(e) => setSelectedEmpId(e.target.value)}
@@ -189,6 +232,47 @@ export function SheetsSyncView({
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          )}
+
+          {activeTab === 'daily-deliverables' && (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr>
+                  <th className="px-4 py-3">Submission ID</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Task / Project</th>
+                  <th className="px-4 py-3">Problem</th>
+                  <th className="px-4 py-3">Verdict</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Reviewer</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(db.dailyDeliverables || []).filter((r) => r.status !== 'Draft').length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                      No submitted Daily Deliverables yet. Reports sync automatically into the Daily Deliverables tab without touching Sheet1.
+                    </td>
+                  </tr>
+                ) : (
+                  (db.dailyDeliverables || [])
+                    .filter((r) => r.status !== 'Draft')
+                    .map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-mono text-[11px]">{r.submissionCode}</td>
+                        <td className="px-4 py-3">{r.reportingDate}</td>
+                        <td className="px-4 py-3 font-semibold">{r.employeeName}</td>
+                        <td className="px-4 py-3">{r.linkedTaskTitle || r.linkedKpiTitle || r.projectName || r.workAssociationType}</td>
+                        <td className="px-4 py-3 max-w-xs truncate">{r.sections.section01Problem.plainText || r.sections.section01Problem.whatIsGoingWrong}</td>
+                        <td className="px-4 py-3">{r.sections.section05Arguments.verdict || '—'}</td>
+                        <td className="px-4 py-3"><Badge tone={r.status === 'Approved' ? 'emerald' : r.status === 'Returned for Revision' ? 'rose' : 'indigo'}>{r.status}</Badge></td>
+                        <td className="px-4 py-3">{r.currentReviewerName || r.reportingManager}</td>
+                      </tr>
+                    ))
+                )}
               </tbody>
             </table>
           )}
