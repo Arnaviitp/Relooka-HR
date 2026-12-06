@@ -414,4 +414,149 @@ describe('Relooka HR AI Agent — End-to-End Acceptance Suite', () => {
     assert.ok(matrices.some((m) => m.tabName === 'Leave Register' && m.rows.length >= 2));
     assert.ok(!matrices.some((m) => m.tabName === 'Sheet1'));
   });
+
+  it('5. HR Agent RBAC, Sanitized DB Return, Multi-Turn Context, Leave Workflow, Rewards Gate & Validation', async () => {
+    const balajiLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { employeeId: 'emp-balaji', email: 'gnanabalaji1195@gmail.com' },
+    });
+    const balajiToken = balajiLogin.json.token as string;
+
+    const devoLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { employeeId: 'emp-debojyoti', email: 'debojyoti.roy25-07@iimv.ac.in' },
+    });
+    const devoToken = devoLogin.json.token as string;
+
+    const joelLogin = await req('/api/auth/login', {
+      method: 'POST',
+      body: { employeeId: 'emp-joel', email: 'joel.langel25-07@iimv.ac.in' },
+    });
+    const joelToken = joelLogin.json.token as string;
+
+    // Employee cannot query team attrition risk
+    const joelRisk = await req('/api/agent/chat', {
+      method: 'POST',
+      token: joelToken,
+      body: { message: 'Who is at high attrition risk?' },
+    });
+    assert.equal(joelRisk.status, 200);
+    assert.match(String(joelRisk.json.reply), /Access restricted/i);
+
+    // Employee applying leave via Agent gets confirmation gate, then sanitized db on execute
+    const leaveCmd = 'Apply leave from 2026-12-18 to 2026-12-19 for family trip handover to Arnav';
+    const leaveAsk = await req('/api/agent/chat', {
+      method: 'POST',
+      token: joelToken,
+      body: { message: leaveCmd },
+    });
+    assert.equal(leaveAsk.status, 200);
+    assert.equal(leaveAsk.json.mutated, false);
+    assert.ok(leaveAsk.json.pendingConfirmation);
+
+    const leaveExec = await req('/api/agent/chat', {
+      method: 'POST',
+      token: joelToken,
+      body: { message: leaveCmd, confirmAction: true },
+    });
+    assert.equal(leaveExec.status, 200);
+    assert.equal(leaveExec.json.mutated, true);
+    const returnedDb = leaveExec.json.db as {
+      offboardings: Array<{ exitInterviewNotes?: unknown }>;
+      leaveRequests: Array<{ requestCode: string; status: string; employeeId: string }>;
+    };
+    assert.equal(returnedDb.offboardings[0].exitInterviewNotes, undefined);
+    const createdLeave = returnedDb.leaveRequests.find(
+      (l) => l.employeeId === 'emp-joel' && l.status === 'Pending Approval'
+    );
+    assert.ok(createdLeave);
+
+    // Non-Balaji Admin (Debojyoti) CANNOT approve leave via Agent
+    const devoApprove = await req('/api/agent/chat', {
+      method: 'POST',
+      token: devoToken,
+      body: { message: `Approve leave ${createdLeave.requestCode}`, confirmAction: true },
+    });
+    assert.equal(devoApprove.status, 200);
+    assert.equal(devoApprove.json.mutated, false);
+    assert.match(String(devoApprove.json.reply), /Access Denied/i);
+
+    // Balaji CAN approve leave via Agent (confirmation-gated)
+    const balajiAsk = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: `Approve leave ${createdLeave.requestCode}` },
+    });
+    assert.equal(balajiAsk.status, 200);
+    assert.equal(balajiAsk.json.mutated, false);
+    assert.ok(balajiAsk.json.pendingConfirmation);
+
+    const balajiExec = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: `Approve leave ${createdLeave.requestCode}`, confirmAction: true },
+    });
+    assert.equal(balajiExec.status, 200);
+    assert.equal(balajiExec.json.mutated, true);
+    assert.match(String(balajiExec.json.reply), /Approved/);
+
+    // Multi-turn dossier & pronoun resolution
+    const dossierRes = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: 'Tell me about Arnav' },
+    });
+    assert.equal(dossierRes.status, 200);
+    assert.match(String(dossierRes.json.reply), /Arnav Anand/);
+
+    const followUp = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: {
+        message: 'Show his leaves',
+        history: [
+          { role: 'user', content: 'Tell me about Arnav' },
+          { role: 'assistant', content: String(dossierRes.json.reply) },
+        ],
+      },
+    });
+    assert.equal(followUp.status, 200);
+    assert.match(String(followUp.json.reply), /Leave History — Arnav Anand/);
+
+    // Validation & reward confirmation gate
+    const badWorkload = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: 'Update Amrit workload to 200%', confirmAction: true },
+    });
+    assert.equal(badWorkload.status, 200);
+    assert.equal(badWorkload.json.mutated, false);
+    assert.match(String(badWorkload.json.reply), /Invalid workload/i);
+
+    const rewardAsk = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: 'Award Amrit 50 points for sprint execution' },
+    });
+    assert.equal(rewardAsk.status, 200);
+    assert.equal(rewardAsk.json.mutated, false);
+    assert.ok(rewardAsk.json.pendingConfirmation);
+
+    const rewardExec = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: 'Award Amrit 50 points for sprint execution', confirmAction: true },
+    });
+    assert.equal(rewardExec.status, 200);
+    assert.equal(rewardExec.json.mutated, true);
+
+    // Compensation & merch kit query (previously unhandled)
+    const compRes = await req('/api/agent/chat', {
+      method: 'POST',
+      token: balajiToken,
+      body: { message: 'Show compensation & merch kit status' },
+    });
+    assert.equal(compRes.status, 200);
+    assert.match(String(compRes.json.reply), /Compensation, Merch Kit & Recognition Summary/);
+  });
 });

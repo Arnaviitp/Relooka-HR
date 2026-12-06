@@ -185,6 +185,31 @@ const ALLOWED_SECTIONS: Array<keyof HrDatabase> = [
   'offboardings',
 ];
 
+function sanitizeDatabaseForUser(db: HrDatabase, user: AuthUser): HrDatabase {
+  if (user.role === 'Employee' || user.role === 'Recruiter') {
+    return {
+      ...db,
+      quarterlyFeedbacks: db.quarterlyFeedbacks.filter(
+        (f) => !f.confidential || f.employeeId === user.employeeId
+      ),
+      offboardings: db.offboardings.map((o) => ({
+        ...o,
+        exitInterviewNotes: undefined,
+      })),
+      emailLogs: db.emailLogs.filter(
+        (l) => l.recipient.toLowerCase() === user.email.toLowerCase()
+      ),
+      dailyDeliverables: (db.dailyDeliverables || []).filter((r) =>
+        canViewDeliverableReport(user, r, db)
+      ),
+      deliverableHelpRequests: (db.deliverableHelpRequests || []).filter(
+        (h) => h.requesterId === user.employeeId || h.recipientId === user.employeeId
+      ),
+    };
+  }
+  return db;
+}
+
 export function createApp() {
   const app = express();
   app.use(cors());
@@ -273,31 +298,7 @@ export function createApp() {
   app.get('/api/db', requireAuth, (req, res) => {
     const db = loadDatabase();
     const user = (req as express.Request & { authUser: AuthUser }).authUser;
-
-    if (user.role === 'Employee' || user.role === 'Recruiter') {
-      const sanitized: HrDatabase = {
-        ...db,
-        quarterlyFeedbacks: db.quarterlyFeedbacks.filter(
-          (f) => !f.confidential || f.employeeId === user.employeeId
-        ),
-        offboardings: db.offboardings.map((o) => ({
-          ...o,
-          exitInterviewNotes: undefined,
-        })),
-        emailLogs: db.emailLogs.filter(
-          (l) => l.recipient.toLowerCase() === user.email.toLowerCase()
-        ),
-        dailyDeliverables: (db.dailyDeliverables || []).filter((r) =>
-          canViewDeliverableReport(user, r, db)
-        ),
-        deliverableHelpRequests: (db.deliverableHelpRequests || []).filter(
-          (h) => h.requesterId === user.employeeId || h.recipientId === user.employeeId
-        ),
-      };
-      res.json(sanitized);
-      return;
-    }
-    res.json(db);
+    res.json(sanitizeDatabaseForUser(db, user));
   });
 
   app.post('/api/db/reset', requireRoles('Admin'), (req, res) => {
@@ -1620,22 +1621,33 @@ export function createApp() {
   // PHASE 4: CENTRAL AI HR AGENT
   // =========================================================================
   app.post('/api/agent/chat', requireAuth, async (req, res) => {
-    const user = (req as express.Request & { authUser: AuthUser }).authUser;
-    const { message, apiKey, confirmAction } = req.body as {
-      message?: string;
-      apiKey?: string;
-      confirmAction?: boolean;
-    };
-    if (!message || !message.trim()) {
-      res.status(400).json({ error: 'Message is required' });
-      return;
+    try {
+      const user = (req as express.Request & { authUser: AuthUser }).authUser;
+      const { message, apiKey, confirmAction, history, activeModule } = req.body as {
+        message?: string;
+        apiKey?: string;
+        confirmAction?: boolean;
+        history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+        activeModule?: string;
+      };
+      if (!message || !message.trim()) {
+        res.status(400).json({ error: 'Message is required' });
+        return;
+      }
+      const db = loadDatabase();
+      const result = await runHrAgent(message, db, apiKey, user, Boolean(confirmAction), {
+        history,
+        activeModule,
+      });
+      res.json({
+        ...result,
+        db: result.mutated ? sanitizeDatabaseForUser(loadDatabase(), user) : undefined,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'HR Agent failed to process request',
+      });
     }
-    const db = loadDatabase();
-    const result = await runHrAgent(message, db, apiKey, user, Boolean(confirmAction));
-    res.json({
-      ...result,
-      db: result.mutated ? loadDatabase() : undefined,
-    });
   });
 
   // Serve production build if present

@@ -119,6 +119,17 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeModule]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAgentOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleAuthenticated = async (user: AuthUser) => {
     setCurrentUser(user);
     setError(null);
@@ -585,6 +596,8 @@ export default function App() {
         onNavigate={setActiveModule}
         onDbUpdate={setDb}
         activityLogs={db.agentActivityLogs}
+        currentUser={currentUser}
+        activeModule={activeModule}
       />
     </div>
   );

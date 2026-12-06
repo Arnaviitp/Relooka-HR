@@ -11,6 +11,7 @@ import type {
   KpiKraItem,
   LeavePolicyConfig,
   LeaveRequest,
+  ModuleId,
   NineBoxEntry,
   QuarterlyFeedback,
   SheetsSyncRecord,
@@ -502,7 +503,11 @@ export async function retryDeliverableSyncApi(reportId: string): Promise<{
 export async function sendAgentMessage(
   message: string,
   apiKey?: string,
-  confirmAction = false
+  confirmAction = false,
+  options?: {
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    activeModule?: ModuleId;
+  }
 ): Promise<{
   reply: string;
   actions: AgentAction[];
@@ -514,7 +519,13 @@ export async function sendAgentMessage(
   const res = await fetch('/api/agent/chat', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ message, apiKey: apiKey || undefined, confirmAction }),
+    body: JSON.stringify({
+      message,
+      apiKey: apiKey || undefined,
+      confirmAction,
+      history: options?.history,
+      activeModule: options?.activeModule,
+    }),
   });
   return parseJsonOrThrow(res, 'AI Agent request failed');
 }
