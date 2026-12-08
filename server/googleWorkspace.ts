@@ -24,6 +24,74 @@ import {
 const execFileAsync = promisify(execFile);
 const DRIVE_FOLDER_ID = '1o-OsgbFI9evmj7qJ28LrbG7b7stb-y-M';
 
+type WorkspaceCliTool = 'gsheets' | 'gdrive' | 'gmail' | 'gcalendar' | 'gdocs' | 'gslides';
+
+function resolveWorkspaceCli(tool: WorkspaceCliTool): {
+  command: string;
+  prefixArgs: string[];
+  shell: boolean;
+} {
+  if (process.platform !== 'win32') {
+    return { command: tool, prefixArgs: [], shell: false };
+  }
+
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const userProfile = process.env.USERPROFILE || process.env.HOME || '';
+  const appDataDir =
+    process.env.ANTIGRAVITY_APP_DATA_DIR ||
+    (userProfile ? path.join(userProfile, '.gemini', 'antigravity') : '');
+
+  const candidates: string[] = [];
+  for (const dir of pathDirs) {
+    candidates.push(path.join(dir, `${tool}.exe`));
+    candidates.push(path.join(dir, `${tool}.cmd`));
+  }
+  if (appDataDir) {
+    candidates.push(path.join(appDataDir, 'bin', `${tool}.cmd`));
+  }
+  if (userProfile) {
+    candidates.push(
+      path.join(userProfile, '.gemini', 'config', 'plugins', tool, 'skills', tool, 'scripts', `${tool}.cmd`)
+    );
+  }
+
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    if (candidate.toLowerCase().endsWith('.exe')) {
+      return { command: candidate, prefixArgs: [], shell: false };
+    }
+    try {
+      const content = fs.readFileSync(candidate, 'utf-8');
+      const match = content.match(/@?"([^"\r\n]+language_server\.exe)"\s+plugin-cli\s+(\S+)/i);
+      if (match && fs.existsSync(match[1])) {
+        return { command: match[1], prefixArgs: ['plugin-cli', tool], shell: false };
+      }
+    } catch {
+      // Fall through to shell execution of .cmd
+    }
+    return { command: candidate, prefixArgs: [], shell: true };
+  }
+
+  return { command: tool, prefixArgs: [], shell: true };
+}
+
+async function execWorkspaceCli(
+  tool: WorkspaceCliTool,
+  args: string[],
+  options: { timeout?: number } = {}
+): Promise<{ stdout: string; stderr: string }> {
+  const { command, prefixArgs, shell } = resolveWorkspaceCli(tool);
+  const fullArgs = [...prefixArgs, ...args];
+  if (shell && process.platform === 'win32') {
+    const quotedCmd = command.includes(' ') && !command.startsWith('"') ? `"${command}"` : command;
+    const quotedArgs = fullArgs.map((arg) =>
+      /[\s"&|<>^()']/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg
+    );
+    return execFileAsync(quotedCmd, quotedArgs, { ...options, shell: true });
+  }
+  return execFileAsync(command, fullArgs, { ...options, shell });
+}
+
 function getCacheDir(sub: string): string {
   const base = process.env.HR_DATA_DIR
     ? path.resolve(process.env.HR_DATA_DIR)
@@ -130,7 +198,7 @@ export async function scanDriveFolderAndExtract(db: HrDatabase): Promise<{
   error?: string;
 }> {
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await execWorkspaceCli(
       'gdrive',
       ['readonly', 'ls', DRIVE_FOLDER_ID, '--json'],
       { timeout: 15000 }
@@ -146,7 +214,7 @@ export async function scanDriveFolderAndExtract(db: HrDatabase): Promise<{
         const safeName = f.name.replace(/[^A-Za-z0-9._-]/g, '_');
         if (f.mimeType === 'application/vnd.google-apps.document') {
           const outPath = path.join(cacheDir, `${f.id}-${safeName}.txt`);
-          await execFileAsync('gdrive', ['readonly', 'export', f.id, outPath, '--format', 'txt'], {
+          await execWorkspaceCli('gdrive', ['readonly', 'export', f.id, outPath, '--format', 'txt'], {
             timeout: 15000,
           });
           const { text, hash } = await extractLocalFileText(outPath);
@@ -154,7 +222,7 @@ export async function scanDriveFolderAndExtract(db: HrDatabase): Promise<{
           item.contentHash = hash;
         } else if (f.mimeType === 'application/vnd.google-apps.spreadsheet') {
           const outPath = path.join(cacheDir, `${f.id}-${safeName}.csv`);
-          await execFileAsync('gdrive', ['readonly', 'export', f.id, outPath, '--format', 'csv'], {
+          await execWorkspaceCli('gdrive', ['readonly', 'export', f.id, outPath, '--format', 'csv'], {
             timeout: 15000,
           });
           const { text, hash } = await extractLocalFileText(outPath);
@@ -162,7 +230,7 @@ export async function scanDriveFolderAndExtract(db: HrDatabase): Promise<{
           item.contentHash = hash;
         } else if (!f.mimeType.includes('folder')) {
           const outPath = path.join(cacheDir, `${f.id}-${safeName}`);
-          await execFileAsync('gdrive', ['readonly', 'download', f.id, '--out', outPath], {
+          await execWorkspaceCli('gdrive', ['readonly', 'download', f.id, '--out', outPath], {
             timeout: 15000,
           });
           const { text, hash } = await extractLocalFileText(outPath);
@@ -253,7 +321,7 @@ export async function verifyWorkSubmission(
   const driveFileId = hasLink ? extractGoogleFileId(input.submissionLink) : null;
   if (driveFileId) {
     try {
-      const { stdout } = await execFileAsync(
+      const { stdout } = await execWorkspaceCli(
         'gdrive',
         ['readonly', 'info', driveFileId, '--json'],
         { timeout: 10000 }
@@ -266,7 +334,7 @@ export async function verifyWorkSubmission(
       const safe = (info.name || driveFileId).replace(/[^A-Za-z0-9._-]/g, '_');
       if (info.mimeType === 'application/vnd.google-apps.document') {
         const outPath = path.join(cacheDir, `${driveFileId}-${safe}.txt`);
-        await execFileAsync('gdrive', ['readonly', 'export', driveFileId, outPath, '--format', 'txt'], {
+        await execWorkspaceCli('gdrive', ['readonly', 'export', driveFileId, outPath, '--format', 'txt'], {
           timeout: 12000,
         });
         const ext = await extractLocalFileText(outPath);
@@ -274,7 +342,7 @@ export async function verifyWorkSubmission(
         contentInspected = extractedText.length > 0;
       } else if (info.mimeType === 'application/vnd.google-apps.spreadsheet') {
         const outPath = path.join(cacheDir, `${driveFileId}-${safe}.csv`);
-        await execFileAsync('gdrive', ['readonly', 'export', driveFileId, outPath, '--format', 'csv'], {
+        await execWorkspaceCli('gdrive', ['readonly', 'export', driveFileId, outPath, '--format', 'csv'], {
           timeout: 12000,
         });
         const ext = await extractLocalFileText(outPath);
@@ -282,7 +350,7 @@ export async function verifyWorkSubmission(
         contentInspected = extractedText.length > 0;
       } else if (info.mimeType && !info.mimeType.includes('folder')) {
         const outPath = path.join(cacheDir, `${driveFileId}-${safe}`);
-        await execFileAsync('gdrive', ['readonly', 'download', driveFileId, '--out', outPath], {
+        await execWorkspaceCli('gdrive', ['readonly', 'download', driveFileId, '--out', outPath], {
           timeout: 12000,
         });
         const ext = await extractLocalFileText(outPath);
@@ -477,7 +545,7 @@ export async function dispatchEmailWithGate(
   fs.writeFileSync(bodyFile, params.markdownBody, 'utf-8');
 
   try {
-    await execFileAsync(
+    await execWorkspaceCli(
       'gmail',
       ['mutate', 'send', '--to', recipient, '--subject', params.subject, '--md', '--body-file', bodyFile],
       { timeout: 15000 }
@@ -690,7 +758,7 @@ export async function pollGmailForLeaveRequests(db: HrDatabase): Promise<{
   error?: string;
 }> {
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await execWorkspaceCli(
       'gmail',
       ['readonly', 'search', 'subject:(leave OR absence OR holiday OR off) newer_than:14d', '--max', '10', '--json'],
       { timeout: 15000 }
@@ -715,7 +783,7 @@ export async function pollGmailForLeaveRequests(db: HrDatabase): Promise<{
       let subject = msg.subject || 'Leave Request';
       if (!fullBody && msg.id) {
         try {
-          const { stdout: detailOut } = await execFileAsync(
+          const { stdout: detailOut } = await execWorkspaceCli(
             'gmail',
             ['readonly', 'get', msg.id],
             { timeout: 10000 }
@@ -1170,7 +1238,7 @@ export async function syncLiveGoogleSheets(
   let rowsWritten = 0;
 
   try {
-    const { stdout: sheetsOut } = await execFileAsync(
+    const { stdout: sheetsOut } = await execWorkspaceCli(
       'gsheets',
       ['readonly', 'list-sheets', spreadsheetId, '--json'],
       { timeout: 15000 }
@@ -1186,7 +1254,7 @@ export async function syncLiveGoogleSheets(
     for (const mat of targetMatrices) {
       if (mat.tabName === 'Sheet1') continue; // Never alter original Sheet1
       if (!existingTitles.has(mat.tabName)) {
-        await execFileAsync(
+        await execWorkspaceCli(
           'gsheets',
           ['mutate', 'add-sheet', spreadsheetId, '--title', mat.tabName],
           { timeout: 15000 }
@@ -1195,11 +1263,14 @@ export async function syncLiveGoogleSheets(
       }
 
       const data = [mat.headers, ...mat.rows];
-      const ops = [{ op: 'write', range: `'${mat.tabName}'!A1`, data }];
+      const ops = [
+        { op: 'clear', range: `'${mat.tabName}'` },
+        { op: 'write', range: `'${mat.tabName}'!A1`, data },
+      ];
       const batchFile = path.join(tmpDir, `batch-${Date.now()}-${Math.floor(Math.random() * 1000)}.json`);
       fs.writeFileSync(batchFile, JSON.stringify(ops), 'utf-8');
       try {
-        await execFileAsync(
+        await execWorkspaceCli(
           'gsheets',
           ['mutate', 'batch', spreadsheetId, '-f', batchFile],
           { timeout: 15000 }
@@ -1221,6 +1292,12 @@ export async function syncLiveGoogleSheets(
       triggeredBy,
     };
     db.sheetsSyncLogs = [record, ...(db.sheetsSyncLogs || [])].slice(0, 50);
+    const sheetsInt = db.integrations.find((i) => i.id === 'gsheets');
+    if (sheetsInt) {
+      sheetsInt.status = 'Connected (CLI)';
+      sheetsInt.lastChecked = record.timestamp.slice(0, 10);
+      sheetsInt.note = `Synced ${syncedTabs.length} tab(s), ${rowsWritten} row(s) written (Sheet1 preserved).`;
+    }
     logAgentActivity(db, {
       actor: 'Sheets Sync Engine',
       actionType: 'SHEETS_LIVE_SYNC',
@@ -1244,6 +1321,12 @@ export async function syncLiveGoogleSheets(
       triggeredBy,
     };
     db.sheetsSyncLogs = [record, ...(db.sheetsSyncLogs || [])].slice(0, 50);
+    const sheetsInt = db.integrations.find((i) => i.id === 'gsheets');
+    if (sheetsInt) {
+      sheetsInt.status = 'Connected (CLI)';
+      sheetsInt.lastChecked = record.timestamp.slice(0, 10);
+      sheetsInt.note = `Synced ${syncedTabs.length} tab(s), ${rowsWritten} row(s) written (Sheet1 preserved).`;
+    }
     logAgentActivity(db, {
       actor: 'Sheets Sync Engine',
       actionType: 'SHEETS_LIVE_SYNC',
@@ -1258,7 +1341,7 @@ export async function syncLiveGoogleSheets(
 }
 
 async function ensureDriveChildFolder(parentId: string, folderName: string): Promise<string> {
-  const { stdout } = await execFileAsync(
+  const { stdout } = await execWorkspaceCli(
     'gdrive',
     ['readonly', 'ls', parentId, '--json'],
     { timeout: 12000 }
@@ -1269,7 +1352,7 @@ async function ensureDriveChildFolder(parentId: string, folderName: string): Pro
   );
   if (found) return found.id;
 
-  const { stdout: mkOut } = await execFileAsync(
+  const { stdout: mkOut } = await execWorkspaceCli(
     'gdrive',
     ['mutate', 'mkdir', folderName, '--parent', parentId, '--json'],
     { timeout: 12000 }
@@ -1305,7 +1388,7 @@ export async function uploadDailyDeliverableToDrive(
     const monthFolderId = await ensureDriveChildFolder(yearFolderId, month);
     const empFolderId = await ensureDriveChildFolder(monthFolderId, report.employeeName);
 
-    const { stdout: uploadOut } = await execFileAsync(
+    const { stdout: uploadOut } = await execWorkspaceCli(
       'gdrive',
       ['mutate', 'upload', mdPath, '--parent', empFolderId, '--json'],
       { timeout: 15000 }
@@ -1324,7 +1407,7 @@ export async function uploadDailyDeliverableToDrive(
       const meta = getUploadedEvidenceFileMeta(fileId);
       if (!meta || !fs.existsSync(meta.localPath)) continue;
       try {
-        const { stdout: visOut } = await execFileAsync(
+        const { stdout: visOut } = await execWorkspaceCli(
           'gdrive',
           ['mutate', 'upload', meta.localPath, '--parent', empFolderId, '--json'],
           { timeout: 15000 }
